@@ -3,7 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const { spawn } = require('node:child_process');
-async function abrirEdge() {
+async function abrirEdge({ WebSocketClient = WebSocket } = {}) {
     const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'saludclick-afiliados-edge-'));
     const probe = net.createServer();
     const puerto = await new Promise(resolve => probe.listen(0, '127.0.0.1', () => { const port = probe.address().port; probe.close(() => resolve(port)); }));
@@ -22,7 +22,7 @@ async function abrirEdge() {
     try {
         let targets;
         await until(async () => { targets = await (await fetch(`http://127.0.0.1:${puerto}/json`)).json(); return targets.some(t => t.type === 'page'); });
-        socket = new WebSocket(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
+        socket = new WebSocketClient(targets.find(t => t.type === 'page').webSocketDebuggerUrl);
         await new Promise((resolve,reject) => { socket.addEventListener('open', resolve, { once:true }); socket.addEventListener('error', reject, { once:true }); });
         socket.addEventListener('message', event => {
             const m = JSON.parse(event.data);

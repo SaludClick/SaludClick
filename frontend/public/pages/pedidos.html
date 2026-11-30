@@ -9,6 +9,7 @@
 
     <link rel="stylesheet" href="../css/style.css">
     <link rel="stylesheet" href="../css/pago-simulado.css">
+    <link rel="stylesheet" href="../css/medicamentos.css">
 
     <link
         rel="stylesheet"
@@ -38,8 +39,8 @@
 
         <nav id="menu">
             <a href="dashboard.html">Inicio</a>
-            <a href="medicamentos.html">Medicamentos</a>
-            <a href="pedidos.html" class="active">Pedidos</a>
+            <a href="#solicitarFormula" class="active">Solicitar medicamentos</a>
+            <a href="#estadoPedido">Estado del pedido</a>
             <a href="historial.html">Historial</a>
             <a href="perfil.html">Perfil</a>
         </nav>
@@ -54,21 +55,19 @@
         <div class="checkout-hero-content">
 
             <div class="checkout-hero-icon">
-                <i class="fa-solid fa-cart-shopping"></i>
+                <i class="fa-solid fa-file-medical" aria-hidden="true"></i>
             </div>
 
             <div>
-                <span class="checkout-hero-badge">
-                    <i class="fa-solid fa-bag-shopping"></i>
-                    Compra segura
-                </span>
-
-                <h1>Finaliza tu pedido</h1>
+                <h1>Solicitudes de medicamentos</h1>
 
                 <p>
-                    Revisa tus productos, selecciona la entrega
-                    y completa tu compra de forma sencilla.
+                    Envía tu fórmula médica y consulta el estado de la solicitud.
                 </p>
+                <div class="patient-actions">
+                    <a class="patient-primary" href="#solicitarFormula"><i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i> Cargar fórmula médica</a>
+                    <a class="patient-secondary" href="#estadoPedido"><i class="fa-solid fa-truck" aria-hidden="true"></i> Estado del pedido</a>
+                </div>
             </div>
 
         </div>
@@ -82,6 +81,20 @@
     <div class="container">
 
 
+        <section class="checkout-card patient-formula" id="solicitarFormula">
+            <h2>Cargar fórmula médica</h2>
+            <form id="nuevaSolicitudFormula">
+                <div class="form-group">
+                    <label for="archivoSolicitudFormula">Fórmula en PDF (máximo 5 MB)</label>
+                    <input type="file" id="archivoSolicitudFormula" accept=".pdf,application/pdf" required>
+                </div>
+                <label class="patient-consent"><input type="checkbox" required> <span>Autorizo a la farmacia asignada a consultar y descargar esta fórmula para tramitar mi solicitud.</span></label>
+                <p><button type="submit" class="patient-primary">Enviar fórmula</button></p>
+                <p id="resultadoSolicitudFormula" role="status"></p>
+            </form>
+        </section>
+
+        <div id="compraConCarrito" hidden inert>
         <!-- CARRITO -->
         <section id="checkout" class="checkout-card">
 
@@ -343,21 +356,17 @@
 
 
         <!-- HISTORIAL -->
-        <section class="orders-history">
+        </div>
+        <section class="orders-history patient-tracking" id="estadoPedido" aria-labelledby="tituloEstadoPedido">
 
             <div class="orders-history-header">
 
                 <div>
 
-                    <span class="checkout-kicker">
-                        <i class="fa-solid fa-clock-rotate-left"></i>
-                        Actividad
-                    </span>
-
-                    <h2>Mis pedidos</h2>
+                    <h2 id="tituloEstadoPedido">Estado del pedido</h2>
 
                     <p>
-                        Consulta las compras realizadas desde SaludClick.
+                        Consulta el avance de tus solicitudes de medicamentos.
                     </p>
 
                 </div>
@@ -370,27 +379,8 @@
             </div>
 
 
-            <div class="orders-table-wrapper">
-
-                <table class="orders-table">
-
-                    <thead>
-
-                        <tr>
-                            <th>ID</th>
-                            <th>Fecha</th>
-                            <th>Total</th>
-                            <th>Estado</th>
-                            <th>Pago</th>
-                        </tr>
-
-                    </thead>
-
-                    <tbody id="tablaPedidos"></tbody>
-
-                </table>
-
-            </div>
+            <p id="estadoSeguimiento" role="status">Consultando pedidos…</p>
+            <div id="tablaPedidos" class="patient-orders"></div>
 
         </section>
 
@@ -403,7 +393,7 @@
 <footer class="footer"><div class="container footer-container">
 <div class="footer-col"><div class="logo-footer"><i class="fa-solid fa-heart-pulse"></i><span>SaludClick</span></div><p>Tu bienestar, a un solo clic.</p></div>
 <div class="footer-col"><p><i class="fa-solid fa-location-dot"></i> Medellín - Colombia</p><p><i class="fa-solid fa-shield-halved"></i> Plataforma de demostración</p></div>
-<div class="footer-col"><p>Accesos rápidos</p><div class="redes"><a href="dashboard.html" aria-label="Inicio"><i class="fa-solid fa-house"></i></a><a href="medicamentos.html" aria-label="Medicamentos"><i class="fa-solid fa-pills"></i></a><a href="pedidos.html" aria-label="Pedidos"><i class="fa-solid fa-cart-shopping"></i></a><a href="formulas.html" aria-label="Fórmulas"><i class="fa-solid fa-file-medical"></i></a></div></div>
+<div class="footer-col"><p>Accesos rápidos</p><div class="redes"><a href="dashboard.html" aria-label="Inicio"><i class="fa-solid fa-house"></i></a><a href="medicamentos.html" aria-label="Medicamentos"><i class="fa-solid fa-pills"></i></a><a href="pedidos.html#estadoPedido" aria-label="Estado del pedido"><i class="fa-solid fa-truck"></i></a><a href="formulas.html" aria-label="Fórmulas"><i class="fa-solid fa-file-medical"></i></a></div></div>
 </div><div class="footer-bottom"><p>© 2026 SaludClick · Todos los derechos reservados.</p></div></footer>
 
 

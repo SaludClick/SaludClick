@@ -39,7 +39,16 @@ function createService(repo, { invite = correo => require('./auth.service').soli
         if(!hash || !await bcrypt.compare(input.actual,hash)) v.fail('La contraseña actual no es correcta.',403);
         await repo.changePassword(actor,hash,await bcrypt.hash(input.nueva,12));
     }
-    return {createUser,updateUser,caseInput,updateCase,setting,password,
+    async function reviewIdentity(actor,id,input) {
+        if(!['APROBADA','RECHAZADA'].includes(input.decision)||Object.keys(input).some(key=>!['decision','motivo'].includes(key))) v.fail('Decisión de activación inválida.');
+        const motivo=input.decision==='RECHAZADA'?v.text(input.motivo,'Motivo',500):null;
+        if(input.decision==='APROBADA')validateActivation();
+        const {correo,...result}=await repo.reviewIdentity(actor,v.id(id),input.decision,motivo);
+        if(!correo)return result;
+        try {await invite(correo);return {...result,invitacion:'ACEPTADA'};}
+        catch {return {...result,invitacion:'PENDIENTE'};}
+    }
+    return {createUser,updateUser,caseInput,updateCase,reviewIdentity,setting,password,
         report:(type,query)=>{if(!reportTypes.includes(type)) v.fail('Informe no disponible.',404);return repo.report(type,v.filters(query));},
         profile:input=>({nombre:v.text(input.nombre,'Nombre',100),apellido:v.text(input.apellido,'Apellido',100),telefono:v.text(input.telefono,'Teléfono',20,false),ciudad:v.text(input.ciudad,'Ciudad',100,false)}),
         preferences:input=>{if(typeof input.notificaciones!=='boolean'||typeof input.compacto!=='boolean')v.fail('Preferencias inválidas.');return {notificaciones:input.notificaciones,compacto:input.compacto};}

@@ -10,6 +10,7 @@ const securityHeaders = require("./config/security-headers");
 const routes = require("./routes");
 
 const app = express();
+if (process.env.NODE_ENV === "production") app.set("trust proxy", 1);
 
 const allowedOrigins = getAllowedOrigins();
 app.use(securityHeaders);

@@ -443,3 +443,9 @@ export const totalUnidades = lineas => {
 };
 
 
+export function estadoSolicitudFormula(estado) {
+    return ({
+        PREPARADA: 'Preparado', EN_REPARTO: 'Enviado', ENTREGADA: 'Entregado',
+        PARCIAL: 'Entrega parcial', CANCELADA: 'Cancelado', RECHAZADA: 'Rechazado'
+    })[estado] || 'Recibido';
+}

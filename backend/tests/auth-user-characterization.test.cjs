@@ -170,9 +170,8 @@ test('Google verifica audiencia y correo antes de crear o iniciar sesión', asyn
         googlePayload = { sub: 'google-ana', email: ' ANA@EXAMPLE.TEST ', email_verified: true };
         await assert.rejects(authService.googleLogin('google-valid'), /no autorizado/i);
         await assert.rejects(authService.googleLogin('google-valid', 'incorrecta'), /no autorizado/i);
-        const result = await authService.googleLogin('google-valid', 'correcta');
-        assert.equal(result.usuario.id, 7);
-        assert.equal(findUser('ana@example.test').google_subject, 'google-ana');
+        await assert.rejects(authService.googleLogin('google-valid', 'correcta'), /no autorizado/i);
+        assert.equal(findUser('ana@example.test').google_subject, undefined);
     });
     await t.test('el identificador vinculado funciona aunque cambie el correo en Google', async () => {
         findUser('ana@example.test').google_subject = 'google-ana';
@@ -261,16 +260,16 @@ test('restablecimiento conserva validación, hash y consumo del token', async t 
         await assert.rejects(authService.restablecerPassword('', 'abcdef'), /enlace de recuperación no es válido/);
     });
     await t.test('contraseña corta', async () => {
-        await assert.rejects(authService.restablecerPassword('a'.repeat(64), '12345'), /al menos 6 caracteres/);
+        await assert.rejects(authService.restablecerPassword('a'.repeat(64), '1234567'), /al menos 8 caracteres/);
     });
     await t.test('token vencido o desconocido', async () => {
-        await assert.rejects(authService.restablecerPassword('b'.repeat(64), 'abcdef'), /inválido o ya expiró/);
+        await assert.rejects(authService.restablecerPassword('b'.repeat(64), 'abcdefgh'), /inválido o ya expiró/);
     });
     await t.test('éxito con contraseña mínima', async () => {
         const rawToken = 'c'.repeat(64);
         recovery = { usuarioId: 7, tokenHash: crypto.createHash('sha256').update(rawToken).digest('hex') };
-        await authService.restablecerPassword(rawToken, '123456');
-        assert.deepEqual(resetCall, { usuarioId: 7, passwordHash: 'hash:123456', tokenId: 88 });
+        await authService.restablecerPassword(rawToken, '12345678');
+        assert.deepEqual(resetCall, { usuarioId: 7, passwordHash: 'hash:12345678', tokenId: 88 });
     });
 });
 
@@ -284,7 +283,7 @@ test('activación reutiliza recuperación y exige contraseña segura sin activar
     const enlace = mailMessages[0].text.match(/https:\/\/\S+/)[0];
     const token = new URLSearchParams(new URL(enlace).hash.slice(1)).get('token');
     assert.equal(crypto.createHash('sha256').update(token).digest('hex'), recovery.tokenHash);
-    await assert.rejects(authService.restablecerPassword(token, '123456'), /12 caracteres/);
+    await assert.rejects(authService.restablecerPassword(token, '12345678'), /12 caracteres/);
     assert.equal(resetCall, undefined);
     await authService.restablecerPassword(token, 'contraseña de prueba larga');
     assert.equal(resetCall.usuarioId, users[0].id);

@@ -1,0 +1,174 @@
+#farmaciaApp[data-farmacia-module="solicitudes"] #pedidosFarmacia {
+    --sol-ink: #0b203b;
+    --sol-muted: #344962;
+    --sol-line: #d8e4ef;
+    --sol-card: #fff;
+    --sol-bg: #f3f8fc;
+    --sol-accent: #006c76;
+    --sol-shadow: 0 8px 24px #0b203b12;
+}
+
+#pedidosFarmacia #farmaciaOrders > .farmacia-table { overflow: visible; }
+#pedidosFarmacia .farmacia-requests-table,
+#pedidosFarmacia .farmacia-requests-table tbody { display: block; width: 100%; }
+#pedidosFarmacia .farmacia-requests-table caption {
+    display: block;
+    margin: 0 0 .8rem;
+    color: var(--sol-ink);
+    font-size: 1.1rem;
+}
+#pedidosFarmacia .farmacia-requests-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+#pedidosFarmacia .farmacia-requests-table tbody { display: grid; gap: 1rem; }
+#pedidosFarmacia .farmacia-requests-table .farmacia-order {
+    --sol-state: #008f99;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr);
+    gap: .9rem 1.25rem;
+    margin: 0;
+    padding: clamp(.9rem, 2vw, 1.5rem);
+    border: 1px solid var(--sol-line);
+    border-inline-start: 4px solid var(--sol-state);
+    border-radius: 1rem;
+    background: var(--sol-card);
+    box-shadow: var(--sol-shadow);
+    color: var(--sol-ink);
+}
+#pedidosFarmacia .farmacia-order[data-status="APROBADA"] { --sol-state: #b86a11; }
+#pedidosFarmacia .farmacia-order[data-status="PREPARANDO"] { --sol-state: #326eb1; }
+#pedidosFarmacia .farmacia-order[data-status="LISTA"] { --sol-state: #177859; }
+#pedidosFarmacia .farmacia-requests-table .farmacia-order > td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+}
+#pedidosFarmacia .farmacia-order > td::before {
+    display: block;
+    margin-block-end: .35rem;
+    color: var(--sol-muted);
+    font-size: .78rem;
+    font-weight: 700;
+}
+#pedidosFarmacia .farmacia-order > td:is([data-label="Solicitud"], [data-label="Paciente"], [data-label="Medicamentos"])::before {
+    content: attr(data-label);
+}
+#pedidosFarmacia .farmacia-order > td[data-label="Fórmula médica"],
+#pedidosFarmacia .farmacia-order > td[data-label="Acciones"] {
+    grid-column: 1 / -1;
+    padding-block-start: .9rem;
+    border-block-start: 1px solid var(--sol-line);
+}
+#pedidosFarmacia .farmacia-order > td[data-label="Fórmula médica"]::before { content: "Documentos clínicos"; }
+#pedidosFarmacia .farmacia-order h3 { color: var(--sol-ink); font-size: 1.05rem; }
+#pedidosFarmacia .farmacia-request-patient { gap: .2rem; }
+#pedidosFarmacia .farmacia-order :is(p, .farmacia-patient-document) { color: var(--sol-muted); }
+#pedidosFarmacia .farmacia-request-patient p { margin: 0; }
+#pedidosFarmacia .farmacia-request-documents {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .8rem;
+}
+#pedidosFarmacia .farmacia-formula-card {
+    --sol-doc-ink: #006c76;
+    --sol-doc-bg: #e2f5f7;
+    display: grid;
+    grid-template-rows: 1fr auto auto;
+    gap: .75rem;
+    padding: clamp(.75rem, 1.6vw, 1.1rem);
+    border: 1px solid var(--sol-line);
+    border-radius: .85rem;
+    background: var(--sol-bg);
+}
+#pedidosFarmacia .farmacia-formula-card[aria-label="Autorización IPS"] {
+    --sol-doc-ink: #3d4d98;
+    --sol-doc-bg: #e9edff;
+}
+#pedidosFarmacia .farmacia-formula-heading i {
+    display: grid;
+    place-items: center;
+    width: 2.35rem;
+    height: 2.35rem;
+    border-radius: .6rem;
+    color: var(--sol-doc-ink);
+    background: var(--sol-doc-bg);
+}
+#pedidosFarmacia .farmacia-formula-heading small { color: var(--sol-doc-ink); font-weight: 750; }
+#pedidosFarmacia .farmacia-formula-heading strong { color: var(--sol-ink); }
+#pedidosFarmacia .farmacia-formula-buttons {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+}
+#pedidosFarmacia .farmacia-formula-buttons button {
+    padding: .5rem .6rem;
+    border-color: var(--sol-line);
+    border-radius: .6rem;
+    color: var(--sol-accent);
+    background: var(--sol-card);
+    font-weight: 650;
+}
+#pedidosFarmacia .farmacia-formula-buttons button:first-child:not(:disabled),
+#pedidosFarmacia .farmacia-order-actions button:not(:disabled),
+#pedidosFarmacia #farmaciaSolicitudDetalleContent > form button:not(:disabled) {
+    border-color: #006c76;
+    color: #fff;
+    background: #006c76;
+}
+#pedidosFarmacia .farmacia-formula-buttons button:nth-child(3) { grid-column: 1 / -1; }
+#pedidosFarmacia .farmacia-formula-buttons :is([data-formula-disabled], :disabled) {
+    color: var(--sol-muted);
+    background: var(--sol-bg);
+    opacity: .75;
+}
+#pedidosFarmacia .farmacia-formula-status:not(:empty) { color: var(--sol-muted); font-size: .82rem; }
+#pedidosFarmacia .farmacia-request-documents > .farmacia-formula-status {
+    grid-column: 1 / -1;
+    justify-self: start;
+    padding: .35rem .65rem;
+    border-radius: .55rem;
+    background: #fff2d9;
+    color: #754609;
+    font-weight: 650;
+}
+#pedidosFarmacia .farmacia-formula-card:has(.farmacia-formula-buttons button:first-child[data-formula-disabled]) {
+    --sol-doc-ink: var(--sol-muted);
+    --sol-doc-bg: var(--sol-card);
+    border-style: dashed;
+}
+#pedidosFarmacia .farmacia-order .farmacia-order-actions { gap: .6rem; }
+#pedidosFarmacia .farmacia-order-actions button { margin: 0; border-radius: .6rem; }
+#pedidosFarmacia #farmaciaSolicitudDetalleContent > form {
+    display: grid;
+    gap: .7rem;
+    margin-block: 1rem;
+    padding: .9rem;
+    border: 1px solid var(--sol-line);
+    border-radius: .85rem;
+    background: var(--sol-bg);
+}
+#pedidosFarmacia #farmaciaSolicitudDetalleContent > form label { display: grid; gap: .35rem; }
+#pedidosFarmacia #farmaciaSolicitudDetalleContent > form button { justify-self: start; border-radius: .6rem; }
+#pedidosFarmacia #farmaciaSolicitudDetalleContent > form p:empty { display: none; }
+
+html[data-theme="dark"] #farmaciaApp[data-farmacia-module="solicitudes"] #pedidosFarmacia {
+    --sol-ink: #e2edf8;
+    --sol-muted: #b5c8dc;
+    --sol-line: #334c65;
+    --sol-card: #13283c;
+    --sol-bg: #182f45;
+    --sol-accent: #9de6ee;
+    --sol-shadow: 0 8px 20px #0003;
+}
+@media (max-width: 700px) {
+    #pedidosFarmacia .farmacia-requests-table .farmacia-order { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    #pedidosFarmacia .farmacia-order > td[data-label="Medicamentos"] { grid-column: 1 / -1; }
+    #pedidosFarmacia .farmacia-order > td[data-label="Fórmula médica"] { min-width: 0; }
+}
+@media (max-width: 540px) {
+    #pedidosFarmacia .farmacia-request-documents { grid-template-columns: minmax(0, 1fr); }
+}

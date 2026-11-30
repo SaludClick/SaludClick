@@ -19,6 +19,10 @@ async function normalizar(value) {
     const type = formato(bytes);
     if (!type || bytes.length > MAX_BYTES || bytes.toString('base64') !== value) throw invalid();
 
+    if (process.env.NODE_ENV === 'production' || process.env.CLAMSCAN_PATH) {
+        await require('./private-file-scanner.service').scanBuffer(bytes, `.${type}`);
+    }
+
     const sharp = require('sharp');
     try {
         const image = sharp(bytes, { failOn: 'warning', limitInputPixels: 16_000_000 });

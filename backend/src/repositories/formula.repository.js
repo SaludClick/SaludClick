@@ -1,8 +1,8 @@
 const pool = require("../config/database");
 
-async function crear(data) {
+async function crear(data, db = pool) {
     const rutaArchivo = `private_uploads/${data.nombreArchivo}`;
-    const resultado = await pool.query(
+    const resultado = await db.query(
         `INSERT INTO formulas_medicas
          (usuario_id, nombre_archivo, nombre_original, tipo_mime, ruta_archivo, tamano, descripcion, estado)
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'PENDIENTE')

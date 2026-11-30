@@ -169,8 +169,8 @@ export function mountIntegration(root) {
   ];
   function entityForm(row) {
     const fields = [
-      ...(!row ? [['id', 'Identificador EPS', 'text']] : []),
-      ['nombre', 'Nombre EPS', 'text', row?.nombre],
+      ...(!row ? [['id', 'Identificador IPS', 'text']] : []),
+      ['nombre', 'Nombre IPS', 'text', row?.nombre],
       ['nit', 'NIT', 'text', row?.nit, false],
       ['correo', 'Correo', 'email', row?.correo, false],
       ['telefono', 'Telefono', 'tel', row?.telefono, false],
@@ -178,7 +178,7 @@ export function mountIntegration(root) {
       ['ciudad', 'Ciudad', 'text', row?.ciudad],
       ...(row ? [['activa', 'Estado', yesNo, String(row.activa)]] : []),
     ];
-    form(row ? 'Actualizar EPS' : 'Registrar EPS', fields, (data) =>
+    form(row ? 'Actualizar IPS' : 'Registrar IPS', fields, (data) =>
       request(
         '/admin/eps' + (row ? '/' + encodeURIComponent(row.id) : ''),
         { ...data, ...(row ? { activa: data.activa === 'true', version: row.version } : {}) },
@@ -187,11 +187,11 @@ export function mountIntegration(root) {
     );
   }
   async function admin() {
-    const g = group('Entidades y vinculaciones EPS');
-    g.append(button('Registrar entidad EPS', () => entityForm()));
+    const g = group('Entidades y vinculaciones IPS');
+    g.append(button('Registrar entidad IPS', () => entityForm()));
     const list = node('div');
     g.append(list);
-    await rows(list, '/admin/eps', ['EPS', 'Estado', 'Accesos / farmacias', 'Gestion'], (r) => {
+    await rows(list, '/admin/eps', ['IPS', 'Estado', 'Accesos / farmacias', 'Gestion'], (r) => {
       const actions = node('div', undefined, 'ad-actions');
       actions.append(
         button('Editar', () => entityForm(r)),
@@ -203,7 +203,7 @@ export function mountIntegration(root) {
             d.append(node('p', key + ': ' + value));
           for (const x of detail.accesos)
             d.append(
-              node('p', 'Cuenta EPS #' + x.usuario_id + ' / ' + (x.activo ? 'Activa' : 'Inactiva')),
+              node('p', 'Cuenta IPS #' + x.usuario_id + ' / ' + (x.activo ? 'Activa' : 'Inactiva')),
             );
           for (const x of detail.farmacias)
             d.append(
@@ -227,11 +227,11 @@ export function mountIntegration(root) {
             (a) => ['#' + a.id, a.estado, '#' + a.responsable_id],
           );
         }),
-        button('Cuenta EPS', () =>
+        button('Cuenta IPS', () =>
           form(
-            'Vincular o suspender cuenta EPS',
+            'Vincular o suspender cuenta IPS',
             [
-              ['usuario_id', 'ID de cuenta EPS existente', 'number'],
+              ['usuario_id', 'ID de cuenta IPS existente', 'number'],
               ['activo', 'Acceso', yesNo, 'true'],
             ],
             (d) =>
@@ -245,7 +245,7 @@ export function mountIntegration(root) {
           form(
             'Vincular identidad autorizada',
             [
-              ['afiliado_id', 'ID de afiliado de esta EPS', 'text'],
+              ['afiliado_id', 'ID de afiliado de esta IPS', 'text'],
               ['usuario_id', 'ID de cuenta de paciente existente', 'number'],
             ],
             (d) =>
@@ -295,7 +295,7 @@ export function mountIntegration(root) {
       g.append(
         node(
           'p',
-          (a.eps?.nombre || 'EPS sin datos de contacto') + ' / ' + a.estado + ' / ' + a.regimen,
+          (a.eps?.nombre || 'IPS sin datos de contacto') + ' / ' + a.estado + ' / ' + a.regimen,
         ),
       );
     }
@@ -319,7 +319,7 @@ export function mountIntegration(root) {
       '#' + r.id,
       r.estado,
       r.autorizaciones_eps.map((a) => '#' + a.id + ' ' + a.estado).join(', ') ||
-        'Sin autorizacion EPS',
+        'Sin autorizacion IPS',
     ]);
   }
   async function pharmacy() {
@@ -327,7 +327,7 @@ export function mountIntegration(root) {
       request('/farmacia/convenios'),
       apiFetch('/api/farmacia/verificar-acceso'),
     ]);
-    const g = group('Existencias de mis convenios EPS');
+    const g = group('Existencias de mis convenios IPS');
     g.append(
       node(
         'p',
@@ -342,7 +342,7 @@ export function mountIntegration(root) {
         [
           [
             'vinculo_id',
-            'Convenio EPS',
+            'Convenio IPS',
             convenios.map((c) => [String(c.id), c.eps.nombre]),
             String(row?.vinculo_id || convenios[0]?.id || ''),
           ],
@@ -364,7 +364,7 @@ export function mountIntegration(root) {
             ...(row ? { actualizado_at: row.actualizado_at } : {}),
           }),
       );
-    if (!convenios.length) g.append(node('p', 'No tienes convenios EPS activos.'));
+    if (!convenios.length) g.append(node('p', 'No tienes convenios IPS activos.'));
     if (operacionHabilitada && convenios.length) {
       g.append(button('Registrar existencias', () => saveStock()));
     }
@@ -373,7 +373,7 @@ export function mountIntegration(root) {
     await rows(
       stock,
       '/farmacia/existencias',
-      ['Medicamento', 'EPS', 'Stock / minimo', 'Accion'],
+      ['Medicamento', 'IPS', 'Stock / minimo', 'Accion'],
       (r) => [
         r.medicamento.nombre,
         r.vinculo.eps.nombre,
@@ -381,11 +381,11 @@ export function mountIntegration(root) {
         operacionHabilitada ? button('Actualizar', () => saveStock(r)) : 'Consulta',
       ],
     );
-    const auth = group('Autorizaciones EPS asignadas');
+    const auth = group('Autorizaciones IPS asignadas');
     await rows(
       auth,
       '/farmacia/autorizaciones',
-      ['Autorizacion / EPS', 'Paciente', 'Solicitud / estado', 'Medicamentos', 'Proceso'],
+      ['Autorizacion / IPS', 'Paciente', 'Solicitud / estado', 'Medicamentos', 'Proceso'],
       (r) => {
         const next = { APROBADA: 'PREPARANDO', PREPARANDO: 'LISTA', LISTA: 'ENTREGADA' }[
           r.solicitud?.estado
@@ -412,8 +412,8 @@ export function mountIntegration(root) {
   async function notifications() {
     const g = notificationsRoot?.isConnected
       ? notificationsRoot
-      : (notificationsRoot = group('Notificaciones del proceso EPS'));
-    g.replaceChildren(node('h3', 'Notificaciones del proceso EPS'));
+      : (notificationsRoot = group('Notificaciones del proceso IPS'));
+    g.replaceChildren(node('h3', 'Notificaciones del proceso IPS'));
     const result = await request('/notificaciones?estado=PENDIENTE');
     g.append(node('p', 'Pendientes: ' + result.paginacion.total));
     const list = node('div');
@@ -451,9 +451,9 @@ export function mountIntegration(root) {
       panel.setAttribute('aria-busy', 'false');
     }
   }
-  const open = button('Abrir integracion EPS', async () => {
+  const open = button('Abrir integracion IPS', async () => {
     opened = true;
-    open.textContent = 'Actualizar integracion EPS';
+    open.textContent = 'Actualizar integracion IPS';
     await load();
     timer ??= setInterval(async () => {
       if (

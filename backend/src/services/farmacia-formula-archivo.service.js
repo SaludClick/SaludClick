@@ -1,7 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-const root = path.resolve(__dirname, '../../private_uploads');
+const root = require('../config/formulas-privadas');
 const extensions = {
     'application/pdf': '.pdf',
     'image/jpeg': '.jpg',

@@ -11,14 +11,20 @@ const webPort = 4324;
 const email = "domiciliario@gmail.com";
 const base = path.join(__dirname, "..");
 const password = process.env.SALUDCLICK_DEMO_PASSWORD;
-if (process.env.NODE_ENV === "production" || !Number.isInteger(port) || port < 1024 || port > 65535 || !password) {
+const databasePassword = process.env.SALUDCLICK_DEMO_PG_PASSWORD;
+const expectedDbHost = process.env.SALUDCLICK_DEMO_EXPECTED_DB_HOST || "127.0.0.1";
+const privateDbHost = expectedDbHost === "127.0.0.1" ||
+    /^10\./.test(expectedDbHost) || /^192\.168\./.test(expectedDbHost) ||
+    /^172\.(1[6-9]|2\d|3[01])\./.test(expectedDbHost);
+if (process.env.NODE_ENV === "production" || !Number.isInteger(port) || port < 1024 || port > 65535 || !password || !privateDbHost) {
     throw new Error("Define SALUDCLICK_DEMO_PG_PORT y SALUDCLICK_DEMO_PASSWORD para la demo local.");
 }
 if (!fs.existsSync(path.join(base, "../frontend/dist/pages/dispensacion.html"))) {
     throw new Error("Compila el frontend antes de iniciar la demo.");
 }
 
-const url = `postgresql://${user}@127.0.0.1:${port}/${database}?sslmode=disable`;
+const credentials = databasePassword ? `${user}:${encodeURIComponent(databasePassword)}` : user;
+const url = `postgresql://${credentials}@127.0.0.1:${port}/${database}?sslmode=disable`;
 Object.assign(process.env, {
     DATABASE_URL: url, EPS_DATABASE_URL: url, EPS_DATABASE_SCHEMA: "public", AFILIADOS_EXPECTED_HOST: "127.0.0.1",
     JWT_SECRET: randomBytes(48).toString("hex"), NODE_ENV: "development", PORT: String(webPort),
@@ -30,7 +36,7 @@ const pool = new Pool({ connectionString: url, connectionTimeoutMillis: 3000 });
 
 async function schema() {
     const { rows: [identity] } = await pool.query("SELECT current_database() AS db, current_user AS usr, host(inet_server_addr()) AS host");
-    if (identity.db !== database || identity.usr !== user || identity.host !== "127.0.0.1") throw new Error("Destino demo rechazado.");
+    if (identity.db !== database || identity.usr !== user || identity.host !== expectedDbHost) throw new Error("Destino demo rechazado.");
     const { rows: [result] } = await pool.query("SELECT to_regclass('public.saludclick_demo_marker') AS marker, to_regclass('public.usuarios') AS users");
     if (result.marker) return false;
     if (result.users) throw new Error("La base demo debe estar vacía antes del primer inicio.");
@@ -41,6 +47,7 @@ async function schema() {
         if (index === 0) await pool.query("INSERT INTO roles(id,nombre) VALUES(1,'ADMINISTRADOR'),(2,'PACIENTE'),(3,'FARMACIA')");
     }
     await pool.query(fs.readFileSync(path.join(base, "database/seed_demo_public.sql"), "utf8"));
+    await pool.query("UPDATE medicamentos SET requiere_formula=false WHERE nombre LIKE 'Producto ficticio de demostración %'");
     return true;
 }
 

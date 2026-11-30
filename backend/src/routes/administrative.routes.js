@@ -22,6 +22,7 @@ function createRouter({controller,guards=roles,emit}={}) {
     router.post('/atenciones',...guards(2),handle('createCase'));
     router.get('/atenciones/:id',...guards(1,2),handle('caseDetail'));
     router.patch('/atenciones/:id',...guards(1),handle('updateCase'));
+    router.get('/atenciones/:id/documento-identidad',...guards(1),handle('identityPdf'));
     router.post('/atenciones/:id/reabrir',...guards(1,2),handle('reopenConversation'));
     router.post('/atenciones/:id/mensajes',...guards(1,2),handle('send'));
     router.post('/atenciones/:id/leido',...guards(1,2),handle('read'));

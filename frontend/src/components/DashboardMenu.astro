@@ -1,0 +1,20 @@
+---
+type MenuLink = [label: string, url: string, icon: string];
+interface Props {
+  role: string;
+  home: string;
+  homeLabel?: string;
+  links: MenuLink[];
+}
+
+const { role, home, homeLabel = 'Inicio', links } = Astro.props;
+---
+<aside class="ad-sidebar" id="roleSidebar" aria-label={`Navegación de ${role}`}>
+  <button class="admin-menu-toggle panel-menu-close" type="button" data-panel-close aria-label="Cerrar menú"><span class="panel-menu-icon" aria-hidden="true"></span></button>
+  <a class="ad-brand" href={home}><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i> SaludClick<small>{role}</small></a>
+  <nav aria-label="Secciones del panel">
+    <a href={home} aria-current="page"><i class="fa-solid fa-house" aria-hidden="true"></i> {homeLabel}</a>
+    {links.map(([label, url, icon]) => <a href={url}><i class={`fa-solid ${icon}`} aria-hidden="true"></i> {label}</a>)}
+  </nav>
+</aside>
+<div class="panel-menu-backdrop" data-panel-backdrop aria-hidden="true"></div>

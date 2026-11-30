@@ -1,0 +1,516 @@
+const assert = require('node:assert/strict');
+const { test } = require('node:test');
+const { randomUUID, randomBytes } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createRequire } = require('node:module');
+const { once } = require('node:events');
+const { Pool } = require('pg');
+const { PrismaClient } = require('@prisma/client');
+const { PrismaPg } = require('@prisma/adapter-pg');
+const { PDFDocument } = require('pdf-lib');
+
+test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aislado', { timeout: 90000 }, async t => {
+    const load = createRequire(require.resolve('@prisma/dev', {
+        paths: [path.dirname(require.resolve('prisma/package.json'))]
+    }));
+    const { PGlite } = load('@electric-sql/pglite');
+    const { PGLiteSocketServer } = load('@electric-sql/pglite-socket');
+    const memory = await PGlite.create();
+    const eps = await PGlite.create();
+    const socket = new PGLiteSocketServer({ db: memory, port: 0, host: '127.0.0.1', maxConnections: 1 });
+    const epsSocket = new PGLiteSocketServer({ db: eps, port: 0, host: "127.0.0.1", maxConnections: 1 });
+    const privateRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'saludclick-modulos-'));
+    const downloadFolder = path.join(privateRoot, 'descarga');
+    let pool, prisma, server, pharmacyBrowser, patientBrowser;
+    const cache = (name, exports) => { require.cache[require.resolve(name)] = { exports, loaded: true }; };
+    try {
+        const migrations = path.join(__dirname, '../prisma/migrations');
+        for (const name of fs.readdirSync(migrations, { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name).sort()) {
+            if (name.startsWith('20261111190000')) {
+                await memory.exec("INSERT INTO roles(id,nombre) VALUES(2,'usuario') ON CONFLICT DO NOTHING");
+            }
+            await memory.exec(fs.readFileSync(path.join(migrations, name, 'migration.sql'), 'utf8'));
+        }
+        await socket.start();
+        pool = new Pool({ connectionString: 'postgresql://postgres@' + socket.getServerConn() + '/postgres', max: 1 });
+        prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+        cache('../src/config/database', pool);
+        cache('../src/config/prisma', prisma);
+        cache('../src/config/formulas-privadas', privateRoot);
+        await eps.exec(fs.readFileSync(path.join(migrations, '20261111160000_create_afiliados', 'migration.sql'), 'utf8')
+            .replaceAll(' REFERENCES "usuarios"("id") ON DELETE RESTRICT', ''));
+        await eps.exec(`INSERT INTO afiliados (id,nombres,apellidos,tipo_documento,documento,fecha_nacimiento,
+            telefono,correo,direccion,ciudad,regimen,estado,eps_id)
+            VALUES ('persona-aislada','Persona 2','Aislada','CC','10002','1990-01-01','',
+                'persona2@example.test','','','Contributivo','activo','aislada')`);
+        await epsSocket.start();
+        process.env.EPS_DATABASE_URL = 'postgresql://postgres@' + epsSocket.getServerConn() + '/postgres?sslmode=disable';
+        process.env.EPS_DATABASE_SCHEMA = 'public';
+        const mail = [];
+        require('nodemailer').createTransport = () => ({
+            sendMail: async message => { mail.push(message); return { accepted: [message.to] }; }
+        });
+        Object.assign(process.env, {
+            JWT_SECRET: randomBytes(32).toString('hex'), FRONTEND_URL: 'https://saludclick.example.test',
+            RESEND_API_KEY: '', RESEND_FROM: '', NODE_ENV: 'test',
+            FARMACIA_OPERACION_ENABLED: 'true', FARMACIA_INVENTARIO_PROPIO_ENABLED: 'true',
+            FARMACIA_NOTIFICACIONES_ENABLED: 'true', DISPENSACION_ETAPAS_ENABLED: 'true'
+        });
+        await memory.exec(`
+            INSERT INTO roles(id,nombre) VALUES(1,'admin'),(2,'PACIENTE'),(3,'farmacia'),(4,'EPS'),(5,'domiciliario')
+            ON CONFLICT(id) DO UPDATE SET nombre=EXCLUDED.nombre;
+            INSERT INTO usuarios(id,rol_id,estado,nombre,apellido,correo,cedula,tipo_documento,password)
+            SELECT id,rol,'ACTIVO','Persona '||id,'Aislada','persona'||id||'@example.test',
+                '1000'||id,'CC','fixture' FROM (VALUES (1,1),(2,2),(3,3),(4,4),(5,5),(6,3),(7,4),(8,2),(9,5)) AS a(id,rol);
+            SELECT setval(pg_get_serial_sequence('usuarios','id'),100);
+            INSERT INTO eps_entidades(id,nombre,nit,correo,telefono,direccion,ciudad,activa)
+            VALUES('aislada','Entidad aislada','987','entidad@example.test','','','',true),
+                  ('externa','Entidad externa','986','externa@example.test','','','',true);
+            INSERT INTO ips_entidades(id,nombre,nit,activa) VALUES('ips-a','IPS A','123',true),('ips-b','IPS B','124',true);
+            INSERT INTO ips_eps VALUES('ips-a','aislada',true),('ips-b','aislada',true);
+            INSERT INTO ips_accesos(usuario_id,ips_id,activo,clinico) VALUES(4,'ips-a',true,true),(7,'ips-b',true,true);
+            INSERT INTO eps_farmacias(eps_id,farmacia_id,activa) VALUES('aislada',3,true),('externa',6,true);
+            INSERT INTO afiliado_cuentas_origen(usuario_id,afiliado_id,eps_id,verificado_por)
+            VALUES(2,'persona-aislada','aislada',1);
+            INSERT INTO farmacia_rutas_eps(eps_id,farmacia_id,autorizado_por) VALUES('aislada',3,1);
+            INSERT INTO farmacia_personal_dispensacion(usuario_id,farmacia_id,perfil)
+            VALUES(3,3,'RESPONSABLE'),(6,6,'RESPONSABLE'),(5,3,'DOMICILIARIO'),(9,3,'DOMICILIARIO');
+            INSERT INTO categorias(id,nombre) VALUES(1,'Aislada');
+            INSERT INTO medicamentos(id,nombre,categoria_id,precio,stock,estado,requiere_formula)
+            VALUES(1,'Medicamento ficticio',1,10,0,'DISPONIBLE',true);
+            INSERT INTO farmacia_existencias(farmacia_id,medicamento_id,cantidad) VALUES(3,1,9);
+        `);
+        server = require('node:http').createServer();
+        server.listen(0, '127.0.0.1');
+        await once(server, 'listening');
+        process.env.PORT = String(server.address().port);
+        const app = require('../src/app');
+        const pharmacyEvents=[];
+        app.set('farmaciaNotificationEvents', async recipients=>{ pharmacyEvents.push(recipients); });
+        server.on('request', app);
+        const origin = 'http://127.0.0.1:' + server.address().port + '/api';
+        const { generarToken } = require('../src/utils/jwt');
+        const tokens = new Map((await memory.query('SELECT * FROM usuarios')).rows.map(user => [user.id, generarToken(user)]));
+        const request = async (route, { user, authorization, method = 'GET', body, key, status = 200, binary = false } = {}) => {
+            const response = await fetch(origin + route, { method, headers: {
+                ...(user ? { Authorization: 'Bearer ' + tokens.get(user) } : {}),
+                ...(authorization ? { Authorization: authorization } : {}),
+                ...(body ? { 'Content-Type': 'application/json' } : {}),
+                ...(key ? { 'Idempotency-Key': key } : {})
+            }, ...(body ? { body: JSON.stringify(body) } : {}) });
+            if (response.status !== status) assert.fail(method + ' ' + route + ' → ' + response.status + ' ' + await response.text());
+            if(binary){
+                assert.equal(response.headers.get('cache-control'),'no-store');
+                const type=route.includes('/documento-identidad')?'application/octet-stream':'application/pdf';
+                assert.equal(response.headers.get('content-type')?.split(';')[0],type);
+                return Buffer.from(await response.arrayBuffer());
+            }
+            return response.json();
+        };
+        const makePdf = async title => {
+            const doc = await PDFDocument.create();
+            doc.setTitle(title);
+            doc.addPage();
+            return Buffer.from(await doc.save());
+        };
+        const courierSummary = async user => (await request('/dispensacion/mis-visitas?resumen=1', { user })).datos;
+        const ipsSummary = async user => (await request('/dispensacion/autorizaciones?resumen=1', { user })).datos.resumen;
+        const pharmacySummary = async user => (await request('/farmacia/dashboard/estadisticas', { user })).operacion;
+        const pdf = await makePdf('Documento ficticio');
+        const file = { nombre: 'ficticio.pdf', contenido: pdf.toString('base64') };
+        const visitor = 'Vitalix ' + randomBytes(32).toString('hex');
+        await t.test('Vitalix, acceso al PDF y activación', async () => {
+            const payload = { contenido: 'Solicitud de activación', idempotency_key: randomUUID(), solicitud_identidad: {
+                documento: file, datos: { tipo_alta: 'PACIENTE', nombre: 'Alta', apellido: 'Ficticia',
+                    correo: 'alta@example.test', cedula: '10999', tipo_documento: 'CC' }
+            } };
+            const send = authorization => request('/administrativo/visitante/mensajes', { method: 'POST', authorization, body: payload });
+            const sent = await send(visitor);
+            assert.equal((await send(visitor)).caso.id, sent.caso.id);
+            const summary = (await request('/administrativo/dashboard', { user: 1 })).estadisticas;
+            assert.equal(summary.solicitudes.cuentas_pendientes, 1);
+            assert.equal(summary.usuarios.ips_activas, 2);
+            assert.equal(summary.usuarios.farmacias, 2);
+            assert.equal(summary.usuarios.domiciliarios, 2);
+            assert.ok(Array.isArray(summary.actividad));
+            const route = '/administrativo/atenciones/' + sent.caso.id;
+            const detail = await request(route, { user: 1 });
+            assert.equal(detail.mensajes.length, 1);
+            assert.equal(detail.solicitud_identidad.nombre_pdf, file.nombre);
+            assert.ok((await request('/administrativo/notificaciones', { user: 1 })).notificaciones.some(row => row.caso_id === sent.caso.id));
+            assert.deepEqual(await request(route + '/documento-identidad', { user: 1, binary: true }), pdf);
+            await request(route + '/documento-identidad', { user: 2, status: 403 });
+            await request(route + '/documento-identidad', { status: 401 });
+            const approved = await request(route, { user: 1, method: 'PATCH', body: { decision: 'APROBADA' } });
+            assert.equal(approved.invitacion, 'ACEPTADA');
+            assert.equal(approved.solicitud_identidad.validado_por, 1);
+            const token = /#token=([a-f0-9]+)/.exec(mail[0].text)?.[1];
+            assert.ok(token);
+            await request('/auth/restablecer', { method: 'POST', body: { token, password: 'Ficticia-only-2026!' } });
+            assert.equal((await memory.query("SELECT estado FROM usuarios WHERE correo='alta@example.test'")).rows[0].estado, 'ACTIVO');
+            const visitor2='Vitalix '+randomBytes(32).toString('hex');
+            const rejectedCase=await request('/administrativo/visitante/mensajes',{
+                method:'POST',authorization:visitor2,body:{...payload,idempotency_key:randomUUID(),
+                    solicitud_identidad:{documento:file,datos:{...payload.solicitud_identidad.datos,
+                        correo:'revision@example.test',cedula:'10998'}}}
+            });
+            const rejection='/administrativo/atenciones/'+rejectedCase.caso.id;
+            await request(rejection,{user:1,method:'PATCH',status:400,body:{decision:'RECHAZADA'}});
+            await request(rejection,{user:1,method:'PATCH',body:{decision:'RECHAZADA',motivo:'Documento ficticio no coincide'}});
+            const status=await request('/administrativo/visitante/conversacion',{authorization:visitor2});
+            assert.deepEqual(status.solicitud_identidad,{estado:'RECHAZADA',motivo:'Documento ficticio no coincide'});
+        });
+
+        await t.test('fórmula, autorización, despacho, entrega, existencias e historial', async () => {
+            const authPdf = await makePdf('Autorización ficticia');
+            const proof = await makePdf('Recepción ficticia');
+            let key = randomUUID(), browserOrder, open;
+            if (process.env.VERIFICAR_UI_FORMULAS === '1') {
+                const { abrirEdge } = require('./support/afiliados-edge.cjs');
+                const WebSocketClient = require('ws');
+                const baseUrl = origin.slice(0, -4);
+                open = async (browser, user, route) => {
+                    const go = url => browser.send('Page.navigate', { url: baseUrl + url });
+                    await go('/api/health');
+                    await browser.until(() => browser.evaluate('location.origin === ' + JSON.stringify(baseUrl)));
+                    const account = { id: user, nombre: 'Persona ' + user, apellido: 'Aislada', rol_id: user };
+                    await browser.evaluate(`sessionStorage.setItem('saludclick_token', ${JSON.stringify(tokens.get(user))});
+                        sessionStorage.setItem('saludclick_user', ${JSON.stringify(JSON.stringify(account))});`);
+                    await go(route);
+                    await browser.until(() => browser.evaluate('location.pathname === ' + JSON.stringify(route)));
+                };
+                pharmacyBrowser = await abrirEdge({ WebSocketClient });
+                const responses = [];
+                pharmacyBrowser.onEvent('Network.responseReceived', ({response}) => {
+                    if (response.url.startsWith(baseUrl)) responses.push([new URL(response.url).pathname, response.status]);
+                });
+                await open(pharmacyBrowser, 3, '/pages/farmacia-solicitudes.html');
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    "document.getElementById('farmaciaOrdersStatus')?.textContent === 'No hay solicitudes asignadas.'")).catch(async error => {
+                    const status = await pharmacyBrowser.evaluate(`[location.pathname, document.readyState,
+                        document.getElementById('farmaciaAccessStatus')?.textContent,
+                        document.getElementById('farmaciaOrdersStatus')?.textContent]`);
+                    const module = await pharmacyBrowser.evaluate("import('/js/farmacia.js').then(() => 'ok', e => e.message)");
+                    throw new Error(JSON.stringify({status, module, responses, errors: pharmacyBrowser.errores}), { cause: error });
+                });
+                patientBrowser = await abrirEdge({ WebSocketClient });
+                await open(patientBrowser, 2, '/pages/pedidos.html');
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    "document.getElementById('estadoSeguimiento')?.textContent.includes('Todavía no tienes solicitudes')"));
+                const sourceFile = path.join(privateRoot, file.nombre);
+                fs.writeFileSync(sourceFile, pdf);
+                const {root} = await patientBrowser.send('DOM.getDocument');
+                const {nodeId} = await patientBrowser.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#archivoSolicitudFormula' });
+                await patientBrowser.send('DOM.setFileInputFiles', { nodeId, files: [sourceFile] });
+                const stop = patientBrowser.onEvent('Network.requestWillBeSent', ({request: outgoing}) => {
+                    if (outgoing.method !== 'POST' || outgoing.url !== origin + '/pedidos') return;
+                    key = Object.entries(outgoing.headers).find(([name]) => name.toLowerCase() === 'idempotency-key')?.[1];
+                });
+                await patientBrowser.evaluate(`document.querySelector('#nuevaSolicitudFormula input[type=checkbox]').click();
+                    document.querySelector('#nuevaSolicitudFormula button').click();`);
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    "/Fórmula enviada. Solicitud #[1-9]/.test(document.querySelector('#resultadoSolicitudFormula').textContent)")).catch(async error => {
+                    const status = await patientBrowser.evaluate(`[location.pathname, document.getElementById('resultadoSolicitudFormula')?.textContent,
+                        document.getElementById('archivoSolicitudFormula')?.files[0]?.size,
+                        document.querySelector('#nuevaSolicitudFormula input[type=checkbox]')?.checked]`);
+                    throw new Error(JSON.stringify({ status, errors: patientBrowser.errores }), { cause: error });
+                });
+                stop();
+                assert.ok(key);
+                browserOrder = Number(await patientBrowser.evaluate(
+                    "document.querySelector('#resultadoSolicitudFormula').textContent.split('#')[1]"));
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    `document.querySelector('.farmacia-order')?.innerText.includes('Solicitud #${browserOrder}')`), 25000);
+                const row = await pharmacyBrowser.evaluate("document.querySelector('.farmacia-order').innerText");
+                for (const value of ['Persona 2 Aislada', '10002', 'Pendiente de autorización IPS', 'Ver fórmula', 'Descargar PDF']) {
+                    assert.ok(row.includes(value), row);
+                }
+                await pharmacyBrowser.evaluate(
+                    "Array.from(document.querySelectorAll('#farmaciaOrders .farmacia-formula-card button')).find(b => b.textContent === 'Ver fórmula').click()");
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    "Boolean(document.querySelector('#farmaciaFormulaViewer[open] iframe[src^=blob]'))"));
+                await pharmacyBrowser.evaluate("document.getElementById('farmaciaFormulaCerrar').click()");
+                fs.mkdirSync(downloadFolder);
+                await pharmacyBrowser.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadFolder });
+                await pharmacyBrowser.evaluate(
+                    "Array.from(document.querySelectorAll('#farmaciaOrders .farmacia-formula-card button')).find(b => b.textContent === 'Descargar PDF').click()");
+                const downloaded = path.join(downloadFolder, file.nombre);
+                await pharmacyBrowser.until(() => fs.existsSync(downloaded));
+                assert.deepEqual(fs.readFileSync(downloaded), pdf);
+                await pharmacyBrowser.evaluate("document.querySelector('.farmacia-order [data-detail]').click()");
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    "Array.from(document.querySelectorAll('#farmaciaSolicitudDetalle button')).some(b => b.textContent === 'Ver fórmula médica')"));
+                assert.equal(await pharmacyBrowser.evaluate(
+                    "Array.from(document.querySelectorAll('#farmaciaSolicitudDetalle button')).find(b => b.textContent === 'Guardar medicamentos').disabled"), true);
+                await pharmacyBrowser.evaluate(`document.querySelector('#farmaciaSolicitudDetalle input[type=search]').form.requestSubmit()`);
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    "Array.from(document.querySelectorAll('#farmaciaSolicitudDetalle button')).some(b => b.textContent.startsWith('Medicamento ficticio ·'))"));
+                await pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('#farmaciaSolicitudDetalle button'))
+                    .find(b => b.textContent.startsWith('Medicamento ficticio ·')).click();
+                    const quantity = document.querySelector('#farmaciaSolicitudDetalle input[type=number]');
+                    quantity.value = '2'; quantity.dispatchEvent(new Event('input'));`);
+                assert.equal(await pharmacyBrowser.evaluate("document.querySelector('#farmaciaSolicitudDetalle input[type=number]').value"), '2');
+            }
+            await request('/pedidos', { user: 8, method: 'POST', key: randomUUID(), status: 409, body: { formulaPdf: file } });
+            assert.deepEqual((await memory.query('SELECT id FROM solicitudes WHERE usuario_id=8')).rows, []);
+            const submitOrder = () => request('/pedidos', { user: 2, method: 'POST', key, status: 201, body: { formulaPdf: file } });
+            const { solicitudId: id } = await submitOrder();
+            assert.equal((await submitOrder()).solicitudId, id);
+            if (browserOrder) assert.equal(id, browserOrder);
+            const listing = (await request('/farmacia/pedidos?pagina=1&estado=todas', { user: 3 })).pedidos;
+            assert.equal(listing[0].id, id);
+            assert.equal(listing[0].estado_dispensacion, null);
+            assert.deepEqual(listing[0].usuario, { nombre: 'Persona 2', apellido: 'Aislada', tipo_documento: 'CC', cedula: '10002' });
+            assert.equal(listing[0].formulas[0].permite_descarga, true);
+            assert.deepEqual((await request('/farmacia/pedidos', { user: 6 })).pedidos, []);
+            await request('/pedidos', {user:2,method:'POST',key:randomUUID(),status:400,
+                body:{formulaPdf:{nombre:file.nombre,contenido:'AAAA'}}});
+            const order = '/farmacia/pedidos/' + id;
+            const first = (await request(order, { user: 3 })).pedido;
+            assert.equal(first.estado, 'PENDIENTE');
+            assert.equal(first.usuario.cedula, '10002');
+            assert.deepEqual(await request(order + '/formulas/' + first.formulas[0].id, { user: 3, binary: true }), pdf);
+            assert.deepEqual(await request(order + '/formulas/' + first.formulas[0].id + '?descarga=1', { user: 3, binary: true }), pdf);
+            await memory.query('UPDATE medicamentos SET requiere_formula=NULL WHERE id=1');
+            if(process.env.SOLICITUD_HISTORICA==='1'){
+                await memory.query("UPDATE solicitudes SET solo_formula=false,estado='APROBADA' WHERE id=$1",[id]);
+            }
+            await request(order + '/formulas/' + first.formulas[0].id + '?descarga=1', { user: 6, status: 404 });
+            await request(order, { user: 6, status: 404 });
+            const base = '/dispensacion/solicitudes/' + id;
+            const step = (user, action, body, status = 200, operation = randomUUID()) =>
+                request(base + '/etapas/' + action, { user, method: 'POST', body, key: operation, status });
+            const deadline = new Date(Math.ceil((Date.now() + 600000) / 60000) * 60000).toISOString();
+            const fileAuth = { nombre: 'autorizacion.pdf', contenido: authPdf.toString('base64'), vence_at: deadline };
+            assert.deepEqual(await ipsSummary(4), { pacientes: 1, pendientes: 1, enviadas: 0, en_reparto: 0 });
+            assert.equal((await pharmacySummary(3)).formulasRecibidas, 1);
+            await request('/dispensacion/autorizaciones?resumen=1', { user: 5, status: 403 });
+            await step(2, 'ENVIAR_AUTORIZACION', fileAuth, 403);
+            if (browserOrder) {
+                await pharmacyBrowser.evaluate("document.getElementById('farmaciaSolicitudCerrar').click()");
+                await open(patientBrowser, 4, '/pages/ips.html');
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    "document.querySelector('[data-ips-metrica=pacientes]')?.textContent === '1'"));
+                const modules = await patientBrowser.evaluate(`Array.from(document.querySelectorAll('#roleSidebar nav a'), link => [link.textContent.trim(), link.getAttribute('href')])`);
+                assert.deepEqual(modules, [
+                    ['Dashboard', '/pages/ips.html'], ['Afiliados', '#ips-afiliados'],
+                    ['Farmacias vinculadas', '#ips-farmacias'], ['Notificaciones', '#ips-notificaciones'],
+                    ['Reportes', '#ips-reportes'], ['Perfil IPS', '#ips-perfil'], ['Inventario', '#ips-inventario'],
+                    ['Autorizaciones PDF', '#ipsAutorizaciones'], ['Comprobantes y entregas', '#historialEntregas']
+                ]);
+                for (const href of modules.slice(1).map(([, href]) => href)) {
+                    await patientBrowser.evaluate(`document.querySelector('#roleSidebar nav a[href=${JSON.stringify(href)}]').click()`);
+                    const sectionId = href.slice(1);
+                    await patientBrowser.until(() => patientBrowser.evaluate(
+                        `document.getElementById(${JSON.stringify(sectionId)}) && !document.getElementById(${JSON.stringify(sectionId)}).hidden`));
+                }
+                await patientBrowser.evaluate("document.querySelector('#roleSidebar nav a[href=\"/pages/ips.html\"]').click()");
+                await patientBrowser.until(() => patientBrowser.evaluate("!document.getElementById('ipsInicio').hidden"));
+                await patientBrowser.evaluate("sessionStorage.setItem('ipsNavigationCheck', '1'); document.querySelector('#ipsInicio a[href=\"#ipsAutorizaciones\"]').click()");
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    "document.querySelector('#roleSidebar nav [aria-current=page]').hash === '#ipsAutorizaciones' && !document.getElementById('ipsAutorizaciones').hidden"));
+                await patientBrowser.evaluate("document.querySelector('#roleSidebar nav a[href=\"/pages/ips.html\"]').click()");
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    "sessionStorage.getItem('ipsNavigationCheck') === '1' && !document.getElementById('ipsInicio').hidden && document.getElementById('ipsAutorizaciones').hidden"));
+                await patientBrowser.evaluate("document.querySelector('#roleSidebar nav a[href=\"#historialEntregas\"]').click()");
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    "document.querySelector('#roleSidebar nav [aria-current=page]').hash === '#historialEntregas' && !document.getElementById('historialEntregas').hidden"));
+                await patientBrowser.evaluate("document.querySelector('#roleSidebar nav a[href=\"/pages/ips.html\"]').click()");
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    "sessionStorage.getItem('ipsNavigationCheck') === '1' && !document.getElementById('ipsInicio').hidden && document.querySelector('#roleSidebar nav [aria-current=page]').getAttribute('href') === '/pages/ips.html'"));
+                await patientBrowser.evaluate("document.querySelector('#ipsInicio a[href=\"#ipsSeguimiento\"]').click()");
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    "sessionStorage.getItem('ipsNavigationCheck') === '1' && !document.getElementById('ipsSeguimiento').hidden && !document.getElementById('ipsAbrirSeguimiento').hidden"));
+                await patientBrowser.evaluate("document.querySelector('#roleSidebar nav a[href=\"/pages/ips.html\"]').click()");
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    "sessionStorage.getItem('ipsNavigationCheck') === '1' && !document.getElementById('ipsInicio').hidden"));
+                await patientBrowser.evaluate("document.querySelector('#ipsInicio a[href=\"#ipsAutorizaciones\"]').click()");
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    "document.getElementById('ipsBusquedaCampos')?.disabled === false"));
+                assert.equal(await patientBrowser.evaluate(
+                    "document.getElementById('ipsAutorizacionesTitulo').innerText"), 'Cargar autorización médica');
+                await patientBrowser.evaluate(`(() => {
+                    const search = document.getElementById('ipsBuscarPaciente');
+                    search.elements.buscar.value = '10002';
+                    search.requestSubmit();
+                })()`);
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    `Boolean(document.querySelector('#ipsEnviarAutorizacion option[value="${id}"]'))`));
+                assert.equal(await patientBrowser.evaluate(
+                    "document.getElementById('ipsPacienteEncontrado').innerText.replace(/\\s+/g, ' ').trim()"),
+                    'Persona 2 Aislada CC 10002');
+                assert.equal(await patientBrowser.evaluate(
+                    "document.getElementById('ipsCargarPdf').innerText"), 'Cargar archivo PDF');
+                assert.equal(await patientBrowser.evaluate(
+                    "document.querySelector('#ipsEnviarAutorizacion button[type=submit]').innerText"), 'Enviar a Farmacia');
+                const source = path.join(privateRoot, fileAuth.nombre);
+                fs.writeFileSync(source, authPdf);
+                const {root} = await patientBrowser.send('DOM.getDocument');
+                const {nodeId} = await patientBrowser.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#ipsEnviarAutorizacion input[type=file]' });
+                await patientBrowser.send('DOM.setFileInputFiles', { nodeId, files: [source] });
+                await patientBrowser.evaluate(`(() => {
+                    const form = document.getElementById('ipsEnviarAutorizacion');
+                    const date = new Date(${JSON.stringify(deadline)});
+                    date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+                    form.elements.solicitud.value = '${id}';
+                    form.elements.vence_at.value = date.toISOString().slice(0, 16);
+                    form.requestSubmit();
+                })()`);
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    `document.getElementById('ipsAutorizacionAviso').textContent.includes('Autorización de la solicitud #${id} enviada')`));
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    `document.querySelector('.farmacia-formula-card[aria-label="Autorización IPS"]')?.innerText.includes('autorizacion.pdf')`), 25000);
+                await pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('.farmacia-formula-card button'))
+                    .find(button => button.textContent === 'Ver autorización').click()`);
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    `Boolean(document.querySelector('#farmaciaFormulaViewer[open] iframe[title="Autorización IPS"][src^=blob]'))`));
+                await pharmacyBrowser.evaluate("document.getElementById('farmaciaFormulaCerrar').click()");
+                await pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('.farmacia-formula-card button'))
+                    .find(button => button.textContent === 'Comparar documentos').click()`);
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    "document.querySelectorAll('#farmaciaFormulaViewer[open] iframe[src^=blob]').length === 2"));
+                await pharmacyBrowser.evaluate("document.getElementById('farmaciaFormulaCerrar').click()");
+                await pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('.farmacia-formula-card[aria-label="Autorización IPS"] button'))
+                    .find(button => button.textContent === 'Descargar PDF').click()`);
+                const downloaded = path.join(downloadFolder, fileAuth.nombre);
+                await pharmacyBrowser.until(() => fs.existsSync(downloaded));
+                assert.deepEqual(fs.readFileSync(downloaded), authPdf);
+            } else {
+                await step(4, 'ENVIAR_AUTORIZACION', fileAuth);
+            }
+            assert.deepEqual(await ipsSummary(4), { pacientes: 1, pendientes: 0, enviadas: 1, en_reparto: 0 });
+            assert.equal((await ipsSummary(7)).enviadas, 0);
+            assert.equal((await pharmacySummary(3)).autorizacionesIps, 1);
+            assert.deepEqual(await request(base + '/documentos?tipo=autorizacion', { user: 3, binary: true }), authPdf);
+            await request(base + '/documentos?tipo=autorizacion', { user: 6, status: 403 });
+            const items = { items: [{ medicamentoId: 1, cantidad: 2 }], version: first.version, autorizacionConfirmada: true };
+            if (pharmacyBrowser) {
+                await pharmacyBrowser.evaluate("document.querySelector('.farmacia-order [data-detail]').click()");
+                const searchSelector = '#farmaciaSolicitudDetalle form input[type=search]';
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(`!!document.querySelector(${JSON.stringify(searchSelector)})?.form`))
+                    .catch(async error => { throw new Error(await pharmacyBrowser.evaluate("document.getElementById('farmaciaSolicitudDetalleContent').innerText"),{cause:error}); });
+                await pharmacyBrowser.evaluate(`document.querySelector(${JSON.stringify(searchSelector)}).form.requestSubmit()`);
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('form button')).some(button=>button.textContent.includes('Medicamento ficticio')&&button.textContent.includes('disponibles'))`));
+                await pharmacyBrowser.evaluate(`{
+                    const save=Array.from(document.querySelectorAll('form button')).find(button=>button.textContent==='Guardar medicamentos');
+                    const form=save.form;
+                    Array.from(form.querySelectorAll('button')).find(button=>button.textContent.includes('Medicamento ficticio')).click();
+                    const quantity=form.querySelector('input[type=number]');
+                    quantity.value='2';
+                    quantity.dispatchEvent(new Event('input',{bubbles:true}));
+                    form.querySelector('input[type=checkbox]').checked=true;
+                    save.click();
+                }`);
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(`document.body.textContent.includes('Pendiente de validación clínica por la IPS')`));
+            } else {
+                await request(order + '/estado', { user: 3, method: 'PATCH', body: items });
+            }
+            await request(order + '/estado', { user: 3, method: 'PATCH', body: items, status: 409 });
+            assert.ok((await request(order,{user:3})).pedido.operacion.bloqueos.every(reason=>!reason.startsWith('PAGO_')&&reason!=='REQUISITO_FORMULA_DESCONOCIDO'));
+            const cantidades = { 1: 2 };
+            await step(3, 'PREPARAR', { cantidades }, 409);
+            await step(4, 'AUTORIZAR', { cantidades, vence_at: deadline });
+            await step(3, 'PREPARAR', { cantidades: { 1: 3 } }, 409);
+            if(pharmacyBrowser){
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('form button')).some(button=>button.textContent==='Preparar pedido'&&!button.disabled)`),25000);
+                await pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('form button')).find(button=>button.textContent==='Preparar pedido').click()`);
+            }else await step(3, 'PREPARAR', { cantidades });
+            const stock = async () => (await memory.query('SELECT cantidad,reservado FROM farmacia_existencias WHERE farmacia_id=3')).rows[0];
+            const patientState = async () => process.env.SOLICITUD_HISTORICA==='1'
+                ? (await request(order,{user:3})).pedido.estado_dispensacion
+                : (await request('/pedidos', { user: 2 })).pedidos.find(p => p.id === id).estado_dispensacion;
+            if(pharmacyBrowser)await pharmacyBrowser.until(async()=>await patientState()==='PREPARADA');
+            assert.equal(await patientState(), 'PREPARADA');
+            assert.deepEqual(await stock(), { cantidad: 9, reservado: 2 });
+            await step(3, 'ASIGNAR_VISITA', { domiciliario_id: 6, direccion: 'Dirección ficticia' }, 403);
+            if(pharmacyBrowser){
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('form button')).some(button=>button.textContent==='Asignar domiciliario y enviar'&&!button.disabled)`));
+                await pharmacyBrowser.evaluate(`{
+                    const submit=Array.from(document.querySelectorAll('form button')).find(button=>button.textContent==='Asignar domiciliario y enviar');
+                    submit.form.querySelector('input[type=number]').value='5';
+                    submit.form.querySelector('input:not([type])').value='Dirección ficticia';
+                    submit.click();
+                }`);
+                await pharmacyBrowser.until(async()=>await patientState()==='EN_REPARTO');
+            }else await step(3, 'ASIGNAR_VISITA', { domiciliario_id: 5, direccion: 'Dirección ficticia' });
+            assert.equal(await patientState(), 'EN_REPARTO');
+            const visit = (await request('/dispensacion/mis-visitas', { user: 5 })).datos[0];
+            const visita_id=visit.visita_id;
+            assert.equal((await memory.query('SELECT count(*)::int AS pagos FROM pagos WHERE solicitud_id=$1',[id])).rows[0].pagos,0);
+            assert.equal(visit.direccion, 'Dirección ficticia');
+            assert.deepEqual(visit.medicamentos, [{ nombre: 'Medicamento ficticio', cantidad: 2 }]);
+            assert.deepEqual((await request('/dispensacion/mis-visitas', { user: 9 })).datos, []);
+            assert.deepEqual((await courierSummary(5)).resumen, { asignadas: 1, en_camino: 0, completadas: 0 });
+            assert.equal((await ipsSummary(4)).en_reparto, 1);
+            assert.equal((await pharmacySummary(3)).despachosActivos, 1);
+            await step(5, 'INICIAR_VISITA', { visita_id });
+            assert.deepEqual((await courierSummary(5)).resumen, { asignadas: 0, en_camino: 1, completadas: 0 });
+            await step(5, 'RESULTADO_VISITA', { visita_id, resultado: 'ENTREGADA' }, 409);
+            const delivery = { visita_id, resultado: 'ENTREGADA',
+                comprobante: { nombre: 'comprobante.pdf', contenido: proof.toString('base64') } };
+            if(process.env.SOLICITUD_HISTORICA==='1'){
+                await step(5,'RESULTADO_VISITA',delivery,409);
+                const {datos:{version}}=await request(base+'/documentos',{user:2});
+                await step(2,'FIRMAR',{visita_id,version,tratamiento:true,recepcion:true});
+            }
+            const operation = randomUUID();
+            const closed = await step(5, 'RESULTADO_VISITA', delivery, 200, operation);
+            assert.deepEqual(await step(5, 'RESULTADO_VISITA', delivery, 200, operation), closed);
+            await step(5, 'RESULTADO_VISITA', delivery, 409);
+            assert.equal(await patientState(), 'ENTREGADA');
+            const courier = await courierSummary(5);
+            assert.deepEqual(courier.resumen, { asignadas: 0, en_camino: 0, completadas: 1 });
+            assert.equal(courier.completadas[0].solicitud_id, id);
+            assert.deepEqual((await courierSummary(9)).completadas, []);
+            await request('/dispensacion/mis-visitas?resumen=1', { user: 3, status: 403 });
+            assert.deepEqual(await stock(), { cantidad: 7, reservado: 0 });
+            assert.equal((await memory.query('SELECT count(*)::int AS total FROM dispensacion_adjuntos')).rows[0].total, 1);
+            assert.deepEqual(pharmacyEvents, [[3],[3],[3],[3]]);
+            const doc = base + '/adjuntos/' + closed.datos.comprobante_id + '?tipo=comprobante';
+            for (const user of [3, 4, 5]) assert.deepEqual(await request(doc + '&descarga=1', { user, binary: true }), proof);
+            for (const user of [6, 7, 9]) await request(doc, { user, status: 404 });
+            await request(doc, { user: 2, status: 403 });
+            for (const user of [3, 4]) {
+                const { datos } = await request('/dispensacion/entregas?buscar=10002&pagina=1', { user });
+                assert.equal(datos.total, 1);
+                assert.equal(datos.coincidencias, 1);
+                assert.deepEqual(datos.entregas[0].medicamentos, visit.medicamentos);
+                const url = base + '/documentos?entrega=' + operation;
+                assert.deepEqual(await request(url + '&tipo=formula&formula=' + first.formulas[0].id, { user, binary: true }), pdf);
+                assert.deepEqual(await request(url + '&tipo=autorizacion&descarga=1', { user, binary: true }), authPdf);
+                const filtered=(await request('/dispensacion/entregas?hasta=2000-01-01', { user })).datos;
+                assert.equal(filtered.total,1);
+                assert.equal(filtered.coincidencias,0);
+            }
+            assert.equal((await request('/dispensacion/entregas', { user: 7 })).datos.total, 0);
+            if (browserOrder) {
+                await patientBrowser.evaluate("document.querySelector('#roleSidebar nav a[href=\"/pages/ips.html\"]').click()");
+                await patientBrowser.until(() => patientBrowser.evaluate(
+                    "document.querySelector('[data-ips-metrica=entregas]').textContent === '1'"));
+                assert.equal(await patientBrowser.evaluate(
+                    "document.getElementById('ipsActividad').innerText.includes('Entrega confirmada')"), true);
+                assert.equal(await patientBrowser.evaluate(
+                    "document.getElementById('ipsActividad').innerText.includes('Autorización enviada')"), true);
+            }
+        });
+    } finally {
+        await patientBrowser?.cerrar();
+        await pharmacyBrowser?.cerrar();
+        await require('../src/config/eps-prisma').cerrarConexionEPS();
+        await epsSocket.stop();
+        await eps.close();
+        if (server) await new Promise(resolve => server.close(resolve));
+        if (prisma) await prisma.$disconnect();
+        if (pool && !pool.ended) await pool.end();
+        await socket.stop();
+        await memory.close();
+        if (fs.existsSync(downloadFolder)) {
+            for (const name of fs.readdirSync(downloadFolder)) fs.unlinkSync(path.join(downloadFolder, name));
+            fs.rmdirSync(downloadFolder);
+        }
+        for (const name of fs.readdirSync(privateRoot)) fs.unlinkSync(path.join(privateRoot, name));
+        fs.rmdirSync(privateRoot);
+    }
+});

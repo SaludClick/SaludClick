@@ -436,7 +436,7 @@ test('los endpoints de farmacia y EPS exigen un JWT válido', async t => {
 
 test('errores de controlador conservan sus status, campos y mensajes', async t => {
     const checks = [
-        ['POST', '/api/auth/google', { credential: 'reject', recaptchaToken: 'test-recaptcha-token' }, 401, 'No se pudo iniciar sesión con Google'],
+        ['POST', '/api/auth/google', { credential: 'reject', recaptchaToken: 'test-recaptcha-token' }, 401, 'La cuenta de Google no está autorizada o activa.'],
         ['POST', '/api/auth/recuperar', { correo: 'fail@example.test' }, 200, 'Si el correo está registrado, recibirás un enlace para restablecer tu contraseña.', true],
         ['POST', '/api/auth/restablecer', {}, 400, 'El enlace de recuperación es inválido o ya expiró.'],
         ['PUT', '/api/auth/profile', { nombre: 'Solo nombre' }, 400, 'Nombre y apellido son obligatorios.'],
@@ -660,6 +660,10 @@ test('lectura de fórmula privada limita propietario y no requiere filesystem re
             result = await call('/api/formulas/72');
             assert.equal(result.response.status, 404);
             delete repositoryFailures.fileAccess;
+
+            result = await call('/api/formulas/72');
+            assert.equal(result.response.status, 200);
+            assert.equal(result.response.headers.get('content-security-policy'), "default-src 'none'; sandbox");
 
             repositoryFailures.formulaBuscar = new Error('database unavailable');
             result = await call('/api/formulas/72');

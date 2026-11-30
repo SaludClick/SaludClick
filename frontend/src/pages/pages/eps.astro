@@ -1,23 +1,23 @@
 ---
 import Layout from "../../layouts/Layout.astro";
 
-const title = "Dashboard EPS | SaludClick";
+const title = "Dashboard IPS | SaludClick";
 ---
 
 <Layout title={title} bodyClass="admin-console">
   <link slot="head" rel="stylesheet" href="/css/panel-menu.css" />
   <div class="admin-app" data-panel-menu="eps">
-    <aside class="admin-sidebar" id="menu" aria-label="Navegación EPS">
+    <aside class="admin-sidebar" id="menu" aria-label="Navegación IPS">
       <button class="admin-menu-toggle panel-menu-close" type="button" data-panel-close aria-label="Cerrar men&#250;"><span class="panel-menu-icon" aria-hidden="true"></span></button>
-      <a href="#dashboard" class="admin-brand" aria-label="SaludClick, dashboard EPS">
+      <a href="#dashboard" class="admin-brand" aria-label="SaludClick, dashboard IPS">
         <span class="admin-brand-mark">
           <i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>
         </span>
-        <span>SaludClick<small>EPS</small></span>
+        <span>SaludClick<small>IPS</small></span>
       </a>
 
       <span class="admin-nav-caption">MENÚ PRINCIPAL</span>
-      <nav class="admin-side-nav" aria-label="Secciones EPS">
+      <nav class="admin-side-nav" aria-label="Secciones IPS">
         <a id="epsNavDashboard" class="admin-side-link active" href="#dashboard" aria-current="page">
           <i class="fa-solid fa-chart-pie" aria-hidden="true"></i>
           <span>Dashboard</span>
@@ -47,13 +47,13 @@ const title = "Dashboard EPS | SaludClick";
           <i class="fa-solid fa-user" aria-hidden="true"></i>
           <span>Perfil</span>
         </a>
-        <a class="admin-side-link" href="/pages/eps-v1.html"><span>Gestión EPS</span></a>
+        <a class="admin-side-link" href="/pages/eps-v1.html"><span>Gestión IPS</span></a>
       </nav>
 
       <div class="admin-sidebar-bottom">
         <div class="admin-sidebar-user">
           <span class="admin-avatar"><i class="fa-solid fa-hospital" aria-hidden="true"></i></span>
-          <span><strong id="epsUserName">EPS</strong><small>Personal EPS</small></span>
+          <span><strong id="epsUserName">IPS</strong><small>Personal IPS</small></span>
         </div>
         <button class="admin-logout" id="logout" type="button">
           <i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i>
@@ -69,7 +69,7 @@ const title = "Dashboard EPS | SaludClick";
           class="admin-menu-toggle"
           id="menuToggle"
           type="button"
-          aria-label="Abrir menú EPS"
+          aria-label="Abrir menú IPS"
           aria-expanded="false"
           aria-controls="menu"
         >
@@ -77,11 +77,11 @@ const title = "Dashboard EPS | SaludClick";
         </button>
         <div class="admin-topbar-copy">
           <span>SaludClick</span>
-          <strong>Panel EPS</strong>
+          <strong>Panel IPS</strong>
         </div>
         <div class="admin-topbar-status">
           <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
-          Acceso EPS
+          Acceso IPS
         </div>
       </header>
 
@@ -89,7 +89,7 @@ const title = "Dashboard EPS | SaludClick";
         <div id="epsDashboard">
         <section class="admin-page-heading">
           <div>
-            <span class="admin-eyebrow">OPERACIÓN EPS</span>
+            <span class="admin-eyebrow">OPERACIÓN IPS</span>
             <h1>Dashboard</h1>
             <p id="epsDashboardEntidad">Resumen de la entidad</p>
           </div>
@@ -101,7 +101,7 @@ const title = "Dashboard EPS | SaludClick";
 
         <p id="epsDashboardEstado" role="status"></p>
         <div id="epsDashboardDatos" hidden>
-          <section class="eps-dash-metricas" aria-label="Estadísticas de la EPS" id="epsDashboardMetricas"></section>
+          <section class="eps-dash-metricas" aria-label="Estadísticas de la IPS" id="epsDashboardMetricas"></section>
           <nav class="eps-dash-accesos" aria-label="Accesos rápidos">
             <a class="btn-outline" href="#afiliados"><i class="fa-solid fa-users" aria-hidden="true"></i> Afiliados</a>
             <a class="btn-outline" href="#solicitudes"><i class="fa-solid fa-clipboard-list" aria-hidden="true"></i> Solicitudes</a>
@@ -208,7 +208,7 @@ const title = "Dashboard EPS | SaludClick";
           <p id="epsSolicitudesEstado" role="status" aria-live="polite"></p>
           <div id="epsSolicitudesTabla" class="eps-tabla" tabindex="0" role="region" aria-label="Resultados de solicitudes" hidden>
             <table>
-              <thead><tr><th scope="col">Solicitud</th><th scope="col">Paciente</th><th scope="col">Documento</th><th scope="col">EPS</th><th scope="col">Farmacia</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Medicamentos</th><th scope="col">Fórmula médica</th><th scope="col">Detalle</th></tr></thead>
+              <thead><tr><th scope="col">Solicitud</th><th scope="col">Paciente</th><th scope="col">Documento</th><th scope="col">IPS</th><th scope="col">Farmacia</th><th scope="col">Fecha</th><th scope="col">Estado</th><th scope="col">Medicamentos</th><th scope="col">Fórmula médica</th><th scope="col">Detalle</th></tr></thead>
               <tbody id="epsSolicitudesFilas"></tbody>
             </table>
           </div>
@@ -266,7 +266,7 @@ const title = "Dashboard EPS | SaludClick";
           <div id="epsReportesDatos" class="eps-dash-graficos" hidden></div>
         </section>
         <section id="perfil" class="card admin-dashboard-card eps-cierre" aria-labelledby="epsPerfilTitulo" hidden>
-          <h2 id="epsPerfilTitulo">Perfil EPS</h2>
+          <h2 id="epsPerfilTitulo">Perfil IPS</h2>
           <p id="epsPerfilEstado" role="status"></p>
           <div id="epsPerfilDatos" hidden>
             <div class="eps-dash-graficos">

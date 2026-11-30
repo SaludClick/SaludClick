@@ -34,3 +34,27 @@ export async function descargarProtegido(path,filename,{mostrar=false}={}) {
         throw error;
     }
 }
+
+export function accionesComprobante(doc,comprobante) {
+    const group=doc.createElement('div');
+    group.className='farmacia-formula-actions';
+    const status=doc.createElement('p');
+    status.setAttribute('role','status');
+    const path=`/api/dispensacion/solicitudes/${comprobante.solicitud_id}/adjuntos/${comprobante.id}?tipo=comprobante`;
+    const downloadLabel = /\.(?:jpe?g|png)$/i.test(comprobante.nombre) ? 'Descargar fotografía' : 'Descargar PDF';
+    for(const [label,mostrar] of [['Ver comprobante',true],[downloadLabel,false]]){
+        const button=doc.createElement('button');
+        button.type='button';
+        button.textContent=label;
+        button.addEventListener('click',async()=>{
+            button.disabled=true;
+            status.textContent='';
+            try{await descargarProtegido(mostrar?path:path+'&descarga=1',comprobante.nombre,{mostrar});}
+            catch(error){status.textContent=error.message;}
+            finally{button.disabled=false;}
+        });
+        group.append(button);
+    }
+    group.append(status);
+    return group;
+}

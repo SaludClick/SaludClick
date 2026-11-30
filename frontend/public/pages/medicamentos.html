@@ -29,8 +29,8 @@
 
             <nav id="menu">
                 <a href="dashboard.html">Inicio</a>
-                <a href="medicamentos.html">Medicamentos</a>
-                <a href="pedidos.html">Pedidos</a>
+                <a href="pedidos.html#solicitarFormula">Solicitar medicamentos</a>
+                <a href="pedidos.html#estadoPedido">Estado del pedido</a>
                 <a href="historial.html">Historial</a>
                 <a href="perfil.html">Perfil</a>
             </nav>
@@ -40,9 +40,12 @@
     <main class="mc-main">
         <section class="mc-intro" aria-labelledby="tituloCatalogo">
             <div class="mc-container">
-                <span class="mc-eyebrow"><i class="fa-solid fa-pills" aria-hidden="true"></i> Gestión farmacéutica</span>
-                <h1 id="tituloCatalogo">Consulta de Medicamentos</h1>
-                <p>Encuentra tus medicamentos, revisa su disponibilidad y prepara tu solicitud.</p>
+                <h1 id="tituloCatalogo">Catálogo de medicamentos</h1>
+                <p>Consulta el catálogo. Al recibir tu fórmula, la farmacia revisa los medicamentos y sus cantidades.</p>
+                <div class="patient-actions">
+                    <a class="patient-primary" href="pedidos.html#solicitarFormula"><i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i> Cargar fórmula médica</a>
+                    <a class="patient-secondary" href="pedidos.html#estadoPedido"><i class="fa-solid fa-truck" aria-hidden="true"></i> Estado del pedido</a>
+                </div>
             </div>
         </section>
         <section class="mc-container mc-catalog" aria-labelledby="tituloDisponibles">
@@ -52,24 +55,18 @@
                 <button id="buscarMedicamentos" type="button" class="mc-primary">Buscar</button>
                 <button id="limpiarMedicamentos" type="button" class="mc-secondary">Limpiar</button>
             </div>
-            <div class="mc-section-heading"><div><h2 id="tituloDisponibles">Medicamentos disponibles</h2><p>La disponibilidad se verifica nuevamente al confirmar tu solicitud.</p></div><p id="catalogoResultados" role="status" aria-live="polite"></p></div>
+            <div class="mc-section-heading"><h2 id="tituloDisponibles">Medicamentos registrados</h2><p id="catalogoResultados" role="status" aria-live="polite"></p></div>
             <p id="catalogoEstado" role="status" aria-live="polite">Cargando catálogo...</p>
             <button id="reintentarCatalogo" type="button" class="mc-secondary" hidden>Volver a cargar catálogo</button>
             <div id="catalogoMedicamentos" class="mc-grid" aria-busy="true"></div>
             <button id="verMasMedicamentos" type="button" class="mc-secondary mc-more" hidden>Ver más medicamentos</button>
-        </section>
-        <section class="mc-container mc-selection" aria-labelledby="tituloPedido">
-            <div class="mc-section-heading"><div><span class="mc-eyebrow">Solicitud de medicamentos</span><h2 id="tituloPedido">Tu selección</h2><p>Revisa las cantidades y continúa a Pedidos para confirmar con el proceso existente.</p></div><p class="mc-unit-count"><strong id="totalSeleccionado" aria-live="polite">0</strong> unidades</p></div>
-            <p id="mensajePedido" role="status" aria-live="polite"></p>
-            <div id="detallePedido" class="mc-selection-list"></div>
-            <div class="mc-selection-actions"><button id="confirmarPedido" type="button" class="mc-primary" disabled>Continuar solicitud</button><button id="vaciarPedido" type="button" class="mc-secondary" disabled>Vaciar selección</button><a href="pedidos.html">Ver mis pedidos</a></div>
         </section>
     </main>
 
     <footer class="footer"><div class="container footer-container">
 <div class="footer-col"><div class="logo-footer"><i class="fa-solid fa-heart-pulse"></i><span>SaludClick</span></div><p>Tu bienestar, a un solo clic.</p></div>
 <div class="footer-col"><p><i class="fa-solid fa-location-dot"></i> Medellín - Colombia</p><p><i class="fa-solid fa-shield-halved"></i> Plataforma de demostración</p></div>
-<div class="footer-col"><p>Accesos rápidos</p><div class="redes"><a href="dashboard.html" aria-label="Inicio"><i class="fa-solid fa-house"></i></a><a href="medicamentos.html" aria-label="Medicamentos"><i class="fa-solid fa-pills"></i></a><a href="pedidos.html" aria-label="Pedidos"><i class="fa-solid fa-cart-shopping"></i></a><a href="formulas.html" aria-label="Fórmulas"><i class="fa-solid fa-file-medical"></i></a></div></div>
+<div class="footer-col"><p>Accesos rápidos</p><div class="redes"><a href="dashboard.html" aria-label="Inicio"><i class="fa-solid fa-house"></i></a><a href="medicamentos.html" aria-label="Medicamentos"><i class="fa-solid fa-pills"></i></a><a href="pedidos.html#estadoPedido" aria-label="Estado del pedido"><i class="fa-solid fa-truck"></i></a><a href="formulas.html" aria-label="Fórmulas"><i class="fa-solid fa-file-medical"></i></a></div></div>
 </div><div class="footer-bottom"><p>© 2026 SaludClick · Todos los derechos reservados.</p></div></footer>
 
     <script type="module" src="../js/medicamentos.js"></script>

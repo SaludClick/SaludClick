@@ -19,7 +19,9 @@ function createRouter({
             const datos = await action(req, operations());
             return respond(res, datos);
         } catch (error) {
-            if (error.public) return res.status(error.status).json({ ok: false, mensaje: error.message });
+            if (error.public || (error.codigo && [403,404,409,503].includes(error.status))) {
+                return res.status(error.status).json({ ok: false, mensaje: error.message });
+            }
             if (["23505", "23514", "40001", "40P01"].includes(error.code)) {
                 return res.status(409).json({ ok: false, mensaje: "La operación entró en conflicto. Consulta su estado e inténtalo de nuevo." });
             }
@@ -33,20 +35,48 @@ function createRouter({
         svc.habilitarIps(req.usuario, text(req.params.ips, "IPS", 80), id(req.params.usuario), req.body)));
     router.put("/farmacia/personal/:usuario", handle((req, svc) =>
         svc.habilitarFarmacia(req.usuario, id(req.params.usuario), req.body)));
-    router.get("/mis-visitas", handle((req, svc) => svc.misVisitas(req.usuario)));
+    router.get("/mis-visitas", handle((req, svc) => svc.misVisitas(req.usuario, req.query.resumen === "1")));
+    router.get("/autorizaciones", handle((req, svc) => svc.autorizacionesIps(req.usuario,req.query)));
+    const responderEtapa = async (req, operation) => {
+        const {destinatarios,...result}=await operation;
+        if(destinatarios?.length){
+            Promise.resolve().then(()=>req.app.get("farmaciaNotificationEvents")?.(destinatarios)).catch(()=>{});
+        }
+        return result;
+    };
+    router.post("/autorizaciones", handle((req, svc) => responderEtapa(req,
+        svc.emitirAutorizacion(req.usuario,req.get("Idempotency-Key"),req.body))));
+    router.get("/comprobantes",handle((req,svc)=>svc.comprobantesIps(req.usuario,req.query)));
+    router.get("/entregas",handle((req,svc)=>svc.historialEntregas(req.usuario,req.query)));
     router.post("/solicitudes/:id/adjuntos", handle((req, svc) =>
         svc.adjuntarVisita(req.usuario, id(req.params.id), req.body)));
-    router.get("/solicitudes/:id/adjuntos", handle((req, svc) =>
-        svc.adjuntosPaciente(req.usuario, id(req.params.id))));
-    router.get("/solicitudes/:id/adjuntos/:archivo", handle((req, svc) =>
-        svc.adjuntosPaciente(req.usuario, id(req.params.id), req.params.archivo),
-    (res, contenido) => res.type("application/octet-stream").attachment("documento-visita.pdf")
-        .set("Content-Type", "application/octet-stream").send(contenido)));
+    router.get("/solicitudes/:id/adjuntos", handle((req, svc) => req.query.tipo==="comprobante"
+        ?svc.comprobantesPedido(req.usuario,id(req.params.id))
+        :svc.adjuntosPaciente(req.usuario, id(req.params.id))));
+    const descargarComprobante=handle((req,svc)=>svc.comprobantesPedido(req.usuario,id(req.params.id),req.params.archivo),
+        (res,file)=>{
+            res.attachment(file.nombre);
+            if(res.req.query.descarga!=="1")res.set("Content-Disposition",res.get("Content-Disposition").replace(/^attachment/,"inline"));
+            res.type(file.tipo_mime || "application/pdf").set("X-Content-Type-Options","nosniff")
+                .set("Content-Security-Policy","default-src 'none'; sandbox").send(Buffer.from(file.contenido));
+        });
+    const descargarAdjunto=handle((req, svc) => svc.adjuntosPaciente(req.usuario, id(req.params.id), req.params.archivo),
+        (res, contenido) => res.attachment("documento-visita.pdf").type("application/octet-stream").send(contenido));
+    router.get("/solicitudes/:id/adjuntos/:archivo",(req,res,next)=>
+        (req.query.tipo==="comprobante"?descargarComprobante:descargarAdjunto)(req,res,next));
     router.get("/solicitudes/:id", handle((req, svc) => svc.consultar(req.usuario, id(req.params.id))));
-    router.get("/solicitudes/:id/documentos", handle((req, svc) => svc.documentos(req.usuario, id(req.params.id), false)));
+    router.get("/solicitudes/:id/documentos", (req,res,next) => ["autorizacion","formula"].includes(req.query.tipo)
+        ? handle((r,svc)=>r.query.entrega||r.query.tipo==="formula"
+            ?svc.documentoHistorial(r.usuario,id(r.params.id),r.query.entrega,r.query.tipo,r.query.formula,r.query.descarga==="1")
+            :svc.autorizacionPdf(r.usuario,id(r.params.id)),(response,file)=>{
+            response.attachment(file.nombre);
+            if(req.query.descarga!=="1")response.set("Content-Disposition",response.get("Content-Disposition").replace(/^attachment/,"inline"));
+            response.type("application/pdf").set("Content-Security-Policy","default-src 'none'; sandbox").send(Buffer.from(file.contenido));
+        })(req,res,next)
+        : handle((r,svc)=>svc.documentos(r.usuario,id(r.params.id),false))(req,res,next));
     router.get("/solicitudes/:id/constancias", handle((req, svc) => svc.documentos(req.usuario, id(req.params.id), true)));
-    router.post("/solicitudes/:id/etapas/:accion", handle((req, svc) =>
-        svc.procesar(req.usuario, id(req.params.id), req.params.accion, req.get("Idempotency-Key"), req.body)));
+    router.post("/solicitudes/:id/etapas/:accion", handle((req, svc) => responderEtapa(req,
+        svc.procesar(req.usuario,id(req.params.id),req.params.accion,req.get("Idempotency-Key"),req.body))));
     return router;
 }
 

@@ -29,6 +29,7 @@ model Rol {
 }
 
 model Usuario {
+  autorizaciones_pdf_enviadas DispensacionEtapa[] @relation("DispensacionAutorizacionActor")
   stock_domicilios FarmaciaStockEvento[] @relation("StockDomiciliario")
   farmacia_perfil_dispensacion FarmaciaPersonalDispensacion? @relation("DispensacionEmpleado")
   farmacia_equipo_dispensacion FarmaciaPersonalDispensacion[] @relation("DispensacionFarmacia")
@@ -217,6 +218,7 @@ model ObservacionPrecio {
 }
 
 model Solicitud {
+  solo_formula     Boolean            @default(false)
   dispensacion DispensacionEtapa?
   autorizaciones_eps EpsAutorizacion[]
   seguimientos_eps EpsSeguimiento[]
@@ -816,6 +818,11 @@ model DispensacionHabilitacion {
 }
 
 model DispensacionEtapa {
+  autorizacion_pdf Bytes?
+  autorizacion_nombre String? @db.VarChar(120)
+  autorizacion_actor_id Int?
+  autorizacion_fecha DateTime? @db.Timestamptz
+  autorizacion_actor Usuario? @relation("DispensacionAutorizacionActor",fields:[autorizacion_actor_id],references:[id],onDelete:NoAction,onUpdate:NoAction)
   solicitud_id Int @id
   ips_id String @db.VarChar(80)
   farmacia_id Int?

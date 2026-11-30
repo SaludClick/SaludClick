@@ -228,7 +228,7 @@ const login = async (data) => {
 // LOGIN CON GOOGLE
 // ==========================================
 
-const googleLogin = async (idToken, password) => {
+const googleLogin = async (idToken) => {
 
     if (typeof idToken !== "string" || !idToken || !process.env.GOOGLE_CLIENT_ID?.trim()) {
         throw new Error(
@@ -262,14 +262,9 @@ const googleLogin = async (idToken, password) => {
         throw new Error("Identificador de Google inválido.");
     }
 
-    let usuario = await authRepository.buscarPorGoogle(subject);
-    if (!usuario && typeof password === "string" && password && Buffer.byteLength(password) <= 72) {
-        const cuenta = await authRepository.buscarPorCorreo(normalizarCorreo(payload.email));
-        if (cuenta?.rol_id === 2 && cuenta.estado === "ACTIVO" && !cuenta.google_subject &&
-            await bcrypt.compare(password, cuenta.password)) {
-            usuario = await authRepository.vincularGoogle(cuenta, subject);
-        }
-    }
+    // El acceso con Google solo funciona si la cuenta ya fue vinculada y
+    // autorizada previamente. Nunca crea cuentas ni vincula cuentas al vuelo.
+    const usuario = await authRepository.buscarPorGoogle(subject);
 
     if (usuario?.rol_id !== 2 || usuario.estado !== "ACTIVO") {
         throw new Error("Acceso con Google no autorizado.");

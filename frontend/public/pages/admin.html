@@ -1,41 +1,45 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="es">
 <head>
     <script src="/js/theme.js"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Administración · SaludClick</title>
+<title>AdministraciÃ³n Â· SaludClick</title>
 <link rel="stylesheet" href="/css/administrative.css">
 <link rel="stylesheet" href="/css/administrative-chat.css">
 <link rel="stylesheet" href="/css/panel-menu.css">
     <link rel="stylesheet" href="/css/theme.css">
     <link rel="stylesheet" href="/css/workspace.css">
+<link rel="stylesheet" href="/css/role-dashboard.css">
+<link rel="stylesheet" href="/css/admin-dashboard.css">
+<link rel="stylesheet" href="/css/admin-dashboard.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
 </head>
-<body class="ad-workspace">
+<body class="ad-workspace role-dashboard">
 <div class="ad-shell" data-panel-menu="administrador">
-<aside class="ad-sidebar" id="adminSidebar" aria-label="Navegación de administración">
+<aside class="ad-sidebar" id="adminSidebar" aria-label="NavegaciÃ³n de administraciÃ³n">
 <button class="admin-menu-toggle panel-menu-close" type="button" data-panel-close aria-label="Cerrar men&#250;"><span class="panel-menu-icon" aria-hidden="true"></span></button>
-<a class="ad-brand" href="/pages/admin.html">SaludClick<small>ADMINISTRACIÓN</small>
+<a class="ad-brand" href="/pages/admin.html"><i class="fa-solid fa-heart-pulse" aria-hidden="true"></i> SaludClick<small>ADMINISTRACIÃ“N</small>
 </a>
-<nav id="adminNavigation" aria-label="Administración">
+<nav id="adminNavigation" aria-label="AdministraciÃ³n">
 <a id="dashboard" href="#dashboard" data-section="dashboard">Dashboard</a>
 <a id="usuarios" href="#usuarios" data-section="usuarios">Usuarios</a>
-<a id="solicitudes" href="#solicitudes" data-section="solicitudes">Solicitudes</a>
+<a id="solicitudes" href="#solicitudes" data-section="solicitudes">Solicitudes y cuentas</a>
 <a id="notificaciones" href="#notificaciones" data-section="notificaciones">Notificaciones</a>
 <a id="informes" href="#informes" data-section="informes">Informes</a>
-<a id="configuracion" href="#configuracion" data-section="configuracion">Configuración</a>
+<a id="configuracion" href="#configuracion" data-section="configuracion">ConfiguraciÃ³n</a>
 </nav>
 <footer>
 <span class="ad-status-dot">
-</span>Atención administrativa<p>Acceso limitado a tus responsabilidades.</p>
+</span>AtenciÃ³n administrativa<p>Acceso limitado a tus responsabilidades.</p>
 </footer>
 </aside>
 <div class="panel-menu-backdrop" data-panel-backdrop aria-hidden="true"></div>
 <main class="ad-main">
 <header class="ad-topbar">
 <div class="panel-menu-heading">
-<button type="button" class="admin-menu-toggle" id="adminMenu" aria-label="Abrir menú" aria-expanded="false" aria-controls="adminSidebar"><span class="panel-menu-icon" aria-hidden="true"></span></button>
-<span>Centro de administración</span>
+<button type="button" class="admin-menu-toggle" id="adminMenu" aria-label="Abrir menÃº" aria-expanded="false" aria-controls="adminSidebar"><span class="panel-menu-icon" aria-hidden="true"></span></button>
+<span>Centro de administraciÃ³n</span>
 </div>
 <div class="ad-actions">
 <a id="adminNotificationBell" class="ad-bell" href="#notificaciones" aria-label="Notificaciones sin leer">
@@ -43,15 +47,15 @@
 </a>
 <span id="adminIdentity">
 </span>
-<button type="button" id="adminLogout">Cerrar sesión</button>
+<button type="button" id="adminLogout">Cerrar sesiÃ³n</button>
 </div>
 </header>
 <div class="ad-heading">
 <div>
-<span class="ad-eyebrow">SALUDCLICK / ADMINISTRACIÓN</span>
+<span class="ad-eyebrow">SALUDCLICK / ADMINISTRACIÃ“N</span>
 <h1 id="sectionTitle">Dashboard</h1>
-<p id="sectionDescription">Usuarios, atención y actividad en un solo lugar.</p>
-<a class="ad-button" href="/pages/dispensacion.html">Gestionar dispensación</a>
+<p id="sectionDescription">Usuarios, atenciÃ³n y actividad en un solo lugar.</p>
+<a class="ad-button" href="/pages/dispensacion.html">Gestionar dispensaciÃ³n</a>
 </div>
 <button type="button" id="adminRefresh">Actualizar</button>
 </div>
@@ -59,9 +63,9 @@
 </p>
 <div id="adminView" aria-busy="false">
 </div>
-<section id="caseDetail" class="ad-card" hidden aria-label="Detalle de atención">
+<section id="caseDetail" class="ad-card" hidden aria-label="Detalle de atenciÃ³n">
 </section>
-<section id="integracionEPS" data-eps-integration class="ad-card"><h2>Integracion EPS</h2></section><script type="module" src="/js/eps-integracion.js"></script>
+<section id="integracionEPS" data-eps-integration class="ad-card"><h2>Integracion IPS</h2></section><script type="module" src="/js/eps-integracion.js"></script>
 </main>
 </div>
 <dialog id="userDialog" aria-labelledby="userDialogTitle">
@@ -83,14 +87,14 @@
 </select></label>
 <label>Documento<input name="cedula" maxlength="30">
 </label>
-<label>Teléfono<input name="telefono" maxlength="20" autocomplete="tel">
+<label>TelÃ©fono<input name="telefono" maxlength="20" autocomplete="tel">
 </label>
 <label>Ciudad<input name="ciudad" maxlength="100" autocomplete="address-level2">
 </label>
 <label>Rol<select name="rol_id">
 <option value="2">Cliente</option>
 <option value="3">Farmacia</option>
-<option value="4">EPS</option>
+<option value="4">IPS</option>
 </select>
 </label>
 <label>Estado<select name="estado">
@@ -98,7 +102,7 @@
 <option>INACTIVO</option>
 </select>
 </label>
-<p id="altaCuentaAyuda" class="ad-wide">La invitación verifica el correo. Los perfiles operativos requieren habilitación posterior.</p>
+<p id="altaCuentaAyuda" class="ad-wide">La invitaciÃ³n verifica el correo. Los perfiles operativos requieren habilitaciÃ³n posterior.</p>
 <p id="userFormNotice" role="status" class="ad-wide">
 </p>
 <div class="ad-actions ad-wide">
@@ -114,3 +118,4 @@
 </script>
 </body>
 </html>
+

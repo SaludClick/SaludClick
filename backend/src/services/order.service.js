@@ -2,6 +2,26 @@ const crypto = require("crypto");
 
 const orderRepository = require("../repositories/order.repository");
 
+async function solicitarFormula(usuarioId, input, key) {
+    require('../config/farmacia-solicitudes').disponibles();
+    const file = input.formulaPdf;
+    if (Object.keys(input).length !== 1 || !file || typeof file.nombre !== 'string' ||
+        !/\.pdf$/i.test(file.nombre) || file.nombre.length > 180 || /[\p{C}/\\]/u.test(file.nombre) ||
+        typeof file.contenido !== 'string' || file.contenido.length > 6990508 ||
+        file.contenido.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(file.contenido)) {
+        throw serviceError('Adjunta únicamente una fórmula médica en PDF de hasta 5 MB.');
+    }
+    const pdf = Buffer.from(file.contenido, 'base64');
+    if (pdf.length > 5 * 1024 * 1024 || !await require('../validators/vitalix-identidad.validator').validateContent(pdf)) {
+        throw serviceError('La fórmula PDF no es válida o supera 5 MB.');
+    }
+    if (process.env.NODE_ENV === 'production' || process.env.CLAMSCAN_PATH) {
+        await require('./private-file-scanner.service').scanBuffer(pdf, '.pdf');
+    }
+    const hash = crypto.createHash('sha256').update(JSON.stringify(['formulaPdf', file.nombre])).update(pdf).digest('hex');
+    return orderRepository.crearSolicitudFormula(usuarioId, key.toLowerCase(), hash, file.nombre, pdf);
+}
+
 function serviceError(message, status = 400) {
     return Object.assign(new Error(message), { status });
 }
@@ -137,6 +157,7 @@ function simularPago({
 // =================================================
 
 async function crearPedido(usuarioId, data, idempotencyKey) {
+    if (data && Object.hasOwn(data, 'formulaPdf')) return solicitarFormula(usuarioId, data, idempotencyKey);
     const key = String(idempotencyKey || "").trim().toLowerCase();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(key)) {
         throw serviceError("La clave Idempotency-Key debe ser un UUID válido.");

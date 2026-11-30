@@ -53,6 +53,8 @@
     width: 100%;
     min-width: 0;
 }
+.courier-page .visitas-lista label[hidden] { display: none; }
+.courier-page .visitas-lista ul { margin-block: .75rem; padding-inline-start: 1.2rem; }
 
 .courier-page input[type="file"] {
     max-width: 100%;

@@ -12,8 +12,8 @@ const enlaces = [
   ['perfil', 'Perfil', '/pages/farmacia-perfil.html', 'fa-circle-user']
 ];
 ---
-<Layout title={`${titulo} | Farmacia | SaludClick`} bodyClass={dashboard ? 'admin-console farmacia-dashboard-page' : 'admin-console'}>
-  <Fragment slot="head"><link rel="stylesheet" href="/css/farmacia.css" /><link rel="stylesheet" href="/css/panel-menu.css" /><slot name="head" /></Fragment>
+<Layout title={`${titulo} | Farmacia | SaludClick`} bodyClass={dashboard ? 'admin-console farmacia-dashboard-page role-dashboard' : 'admin-console'}>
+  <Fragment slot="head"><link rel="stylesheet" href="/css/farmacia.css" /><link rel="stylesheet" href="/css/panel-menu.css" />{dashboard && <link rel="stylesheet" href="/css/role-dashboard.css" />}<slot name="head" /></Fragment>
   <div class="admin-app" data-panel-menu="farmacia" id="farmaciaApp" data-farmacia-module={modulo}>
     <aside class="admin-sidebar" id="menu" aria-label="Navegación de farmacia">
       <button class="admin-menu-toggle panel-menu-close" type="button" data-panel-close aria-label="Cerrar menú"><span class="panel-menu-icon" aria-hidden="true"></span></button>
@@ -39,7 +39,7 @@ const enlaces = [
       <main class="admin-content farmacia-main" id="farmaciaMain" hidden>
         <header class="admin-page-heading"><div>{!dashboard && modulo !== "medicamentos" && <span class="admin-eyebrow">OPERACIÓN DE FARMACIA</span>}<h1 id={modulo === "medicamentos" ? "farmaciaMedicamentosTitle" : undefined}>{titulo}</h1>{(modulo !== "medicamentos" || descripcion) && <p>{descripcion}</p>}</div><button id="refreshFarmacia" class="btn-outline admin-refresh" type="button" hidden={['usuarios', 'perfil', 'medicamentos'].includes(modulo)}>Actualizar</button></header>
         <div id="farmaciaMessage" class="admin-message" role="status" aria-live="polite"></div>
-        <p hidden={modulo === "medicamentos"} id="farmaciaLinkedEps" role="status" aria-live="polite">Consultando EPS vinculada…</p>
+        <p hidden={modulo === "medicamentos"} id="farmaciaLinkedEps" role="status" aria-live="polite">Consultando IPS vinculada…</p>
         <slot />
       </main>
     </div>

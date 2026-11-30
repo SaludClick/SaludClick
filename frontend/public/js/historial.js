@@ -1,5 +1,6 @@
 import { checkAuthGuard, initAuth } from "./auth.js";
 import { apiFetch } from "./api.js";
+import { estadoSolicitudFormula } from "./pedido-temporal.js";
 
 if (checkAuthGuard()) {
   document.addEventListener("DOMContentLoaded", async () => {
@@ -61,6 +62,8 @@ if (checkAuthGuard()) {
         RECHAZADO: "Rechazado",
         ENTREGADA: "Entregada",
         ENTREGADO: "Entregado",
+        PREPARANDO: "En preparación",
+        LISTA: "Lista para entrega",
       };
 
       return estados[estadoNormalizado] || estado || "Sin estado";
@@ -214,7 +217,7 @@ if (checkAuthGuard()) {
 
         let total = 0;
 
-        const medicamentosHTML = detalle
+        const medicamentosHTML = detalle.filter(item => item.medicamento_id != null || item.nombre)
           .map((item) => {
             const cantidad = Number(item.cantidad) || 0;
 
@@ -252,7 +255,7 @@ if (checkAuthGuard()) {
             <div class="detalle-dato">
               <span>Estado</span>
               <strong class="${claseEstado(pedido.estado)}">
-                ${escapeHTML(textoEstado(pedido.estado))}
+                ${escapeHTML(pedido.solo_formula ? estadoSolicitudFormula(detalle[0]?.estado_dispensacion) : textoEstado(pedido.estado))}
               </strong>
             </div>
 
@@ -268,7 +271,7 @@ if (checkAuthGuard()) {
           </h3>
 
           <div class="detalle-medicamentos">
-            ${medicamentosHTML}
+            ${medicamentosHTML || 'Pendiente de revisión por la farmacia.'}
           </div>
 
           <div class="detalle-total">
@@ -354,11 +357,11 @@ if (checkAuthGuard()) {
           return;
         }
 
-        const medicamentos = detalle.map((item) => {
+        const medicamentos = detalle.filter(item => item.medicamento_id != null || item.nombre).map((item) => {
           return `${item.nombre || "Medicamento"} x${item.cantidad || 0}`;
         });
 
-        celda.textContent = medicamentos.join(", ");
+        celda.textContent = medicamentos.join(", ") || 'Fórmula médica';
       } catch (error) {
         console.error(
           `No se pudo consultar el detalle del pedido #${pedidoId}:`,
@@ -429,9 +432,8 @@ if (checkAuthGuard()) {
           // ESTADO
           const estado = fila.insertCell();
 
-          estado.textContent = textoEstado(
-            pedido.estado
-          );
+          estado.textContent = pedido.solo_formula ? estadoSolicitudFormula(pedido.estado_dispensacion) : textoEstado(pedido.estado);
+          if(pedido.solo_formula)estado.dataset.solicitudFormula=String(pedido.id);
 
           estado.className = claseEstado(
             pedido.estado
@@ -507,6 +509,22 @@ if (checkAuthGuard()) {
     crearModal();
 
     await cargarHistorial();
+    let checkingStates=false;
+    async function actualizarEstadosFormula(){
+      if(checkingStates||document.hidden||!tabla.querySelector('[data-solicitud-formula]'))return;
+      checkingStates=true;
+      try{
+        const {pedidos}=await apiFetch('/api/pedidos');
+        for(const pedido of pedidos){
+          if(!pedido.solo_formula||!Number.isSafeInteger(pedido.id))continue;
+          const cell=tabla.querySelector(`[data-solicitud-formula="${pedido.id}"]`);
+          if(cell)cell.textContent=estadoSolicitudFormula(pedido.estado_dispensacion);
+        }
+      }catch{/* Preserve the last confirmed state during a network interruption. */}
+      finally{checkingStates=false;}
+    }
+    window.setInterval(actualizarEstadosFormula,15000);
+    document.addEventListener('visibilitychange',actualizarEstadosFormula);
 
     // =================================================
     // ACTUALIZAR AL VOLVER A LA PÁGINA

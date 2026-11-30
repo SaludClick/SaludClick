@@ -29,7 +29,7 @@ export function iniciarPerfil() {
             'ID de entidad': eps.id, Vínculo: 'Vigente', Correo: eps.correo,
             Teléfono: eps.telefono, Ciudad: eps.ciudad, Dirección: eps.direccion
         });
-        describir(porId('epsPerfilCuenta'), { Correo: usuario.correo, Estado: usuario.estado, Rol: 'EPS' });
+        describir(porId('epsPerfilCuenta'), { Correo: usuario.correo, Estado: usuario.estado, Rol: 'IPS' });
         for (const campo of ['nombre', 'apellido', 'telefono', 'ciudad']) form.elements[campo].value = usuario[campo] ?? '';
         datos.hidden = false;
     }

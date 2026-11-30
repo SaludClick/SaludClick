@@ -4,7 +4,7 @@ const number = new Intl.NumberFormat('es-CO');
 const monthFormat = new Intl.DateTimeFormat('es-CO', { month: 'short', timeZone: 'UTC' });
 const stateNames = { PENDIENTE: 'Pendiente', APROBADA: 'Aprobada', PREPARANDO: 'En preparación',
     LISTA: 'Lista', ENTREGADA: 'Entregada', CANCELADA: 'Cancelada', RECHAZADA: 'Rechazada' };
-const stateColors = ['#07847e', '#47bca9', '#16574b', '#7ecb93', '#0c655c', '#a8ddc6', '#3b8e68'];
+const stateColors = ['#218ce7', '#ffbf24', '#9469ee', '#00bd67', '#008998', '#e47171', '#72849b'];
 const node = (tag, text = '') => {
     const element = document.createElement(tag);
     element.textContent = text;
@@ -116,7 +116,9 @@ function estados(target, rows) {
     const ring = node('div');
     ring.className = 'farmacia-state-ring';
     ring.setAttribute('aria-hidden', 'true');
-    ring.append(node('strong', number.format(total)));
+    const center = node('div');
+    center.append(node('strong', number.format(total)), node('span', 'Solicitudes'));
+    ring.append(center);
     const legend = node('ul');
     legend.className = 'farmacia-state-legend';
     const segments = [];
@@ -130,7 +132,8 @@ function estados(target, rows) {
         const swatch = node('span');
         swatch.style.backgroundColor = color;
         swatch.setAttribute('aria-hidden', 'true');
-        item.append(swatch, node('span', stateNames[estado] || estado), node('strong', number.format(amount)));
+        item.append(swatch, node('span', stateNames[estado] || estado), node('strong', number.format(amount)),
+            node('span', new Intl.NumberFormat('es-CO', { style: 'percent', maximumFractionDigits: 1 }).format(amount / total)));
         legend.append(item);
     });
     ring.style.backgroundImage = 'conic-gradient(' + (segments.length > 1 ? segments.join(',') : segments[0] + ', ' + stateColors[0] + ' 100%') + ')';
@@ -173,6 +176,23 @@ export function initFarmaciaDashboard() {
     const pharmacyName = get('farmaciaUserName').textContent.trim() || 'Farmacia';
     get('farmaciaDashboardAccountName').textContent = pharmacyName;
     avatar.textContent = pharmacyName.split(/\s+/).slice(0,2).map(word=>Array.from(word)[0]).join('').toUpperCase() || 'F';
+    const heading = document.querySelector('#farmaciaApp .admin-topbar-copy');
+    const title = node('strong', pharmacyName);
+    const store = node('i');
+    store.className = 'fa-solid fa-store';
+    store.setAttribute('aria-hidden', 'true');
+    heading.replaceChildren(store, title, node('span', 'Panel de control y gestión operativa'));
+    const today = node('time', 'Hoy, ' + new Intl.DateTimeFormat('es-CO', {
+        dateStyle: 'long', timeZone: 'America/Bogota'
+    }).format(new Date()));
+    today.className = 'sc-farmacia-today';
+    today.dateTime = now;
+    const calendar = node('i');
+    calendar.className = 'fa-regular fa-calendar';
+    calendar.setAttribute('aria-hidden', 'true');
+    today.prepend(calendar);
+    get('farmaciaNotificationsBell').before(today);
+    document.querySelector('.sc-farmacia-tools').append(get('refreshFarmacia'));
     avatar.parentElement.setAttribute('aria-label', 'Perfil de ' + pharmacyName);
     function metric(el,value,loading=false) {
         el.textContent=isCount(value)?number.format(value):'—';
@@ -181,7 +201,12 @@ export function initFarmaciaDashboard() {
         if(isCount(value))el.removeAttribute('aria-label');
         else el.setAttribute('aria-label','No disponible');
     }
+    const stockMetrics = document.querySelectorAll('[data-stock-metric]');
+    function renderStockMetrics(summary) {
+        for (const value of stockMetrics) metric(value, summary?.[value.dataset.stockMetric]);
+    }
     function clear(message,loading=false){
+        renderStockMetrics(null);
         for(const el of document.querySelectorAll('[data-dashboard-metric]'))if(el!==users)metric(el,null,loading);
         for(const el of document.querySelectorAll('[data-dashboard-chart]'))el.replaceChildren(node('p',message));
         for(const id of ['farmaciaDashboardActividad','farmaciaDashboardMensual','farmaciaDashboardStock'])get(id).replaceChildren(node('p',message));
@@ -211,9 +236,33 @@ export function initFarmaciaDashboard() {
         const months=[...new Set([...pendientes,...completadas].map(r=>r.mes))].sort();
         if(!months.length){target.append(node('p','Sin solicitudes pendientes ni entregas confirmadas en este periodo.'));return;}
         const max=Math.max(1,...[...pendientes,...completadas].map(r=>r.total));
-        for(const mes of months){const row=node('div','');row.className='farmacia-month-row';row.append(node('strong',mes));
-            for(const [label,rows,color] of [['Pendientes',pendientes,'pending'],['Completadas',completadas,'complete']]){const total=rows.find(r=>r.mes===mes)?.total||0,bar=node('span',''),item=node('div','');item.className='farmacia-month-series';bar.className='farmacia-month-bar '+color;bar.style.width=(total/max*100)+'%';bar.setAttribute('aria-hidden','true');item.append(node('span',`${label}: ${total}`),bar);row.append(item);}target.append(row);
+        const keys = node('div');
+        keys.className = 'sc-farmacia-series-key';
+        const chart = node('div');
+        chart.className = 'sc-farmacia-month-columns';
+        const series = [['Pendientes', pendientes, 'pending'], ['Entregadas', completadas, 'complete']];
+        for (const [label, , color] of series) keys.append(Object.assign(node('span', label), { className: color }));
+        for (const mes of months) {
+            const column = node('div');
+            column.className = 'sc-farmacia-month-column';
+            const bars = node('div');
+            bars.className = 'sc-farmacia-month-pair';
+            const month = node('time', monthFormat.format(new Date(mes + '-01T00:00:00Z')));
+            month.dateTime = mes;
+            for (const [label, rows, color] of series) {
+                const total = rows.find(row => row.mes === mes)?.total || 0;
+                const bar = node('span');
+                bar.className = color;
+                bar.style.height = (total / max * 100) + '%';
+                bar.title = mes + ' · ' + label + ': ' + number.format(total);
+                bar.setAttribute('role', 'img');
+                bar.setAttribute('aria-label', bar.title);
+                bars.append(bar);
+            }
+            column.append(bars, month);
+            chart.append(column);
         }
+        target.append(keys, chart);
     }
     function chart(target,rows){
         target.replaceChildren();
@@ -228,18 +277,34 @@ export function initFarmaciaDashboard() {
         try{
             const result=await apiFetch('/api/farmacia/dashboard/estadisticas?'+query,{signal:AbortSignal.timeout(12000)});if(current!==sequence)return;
             if(!result.disponible){hasData=false;clear('Sin datos operativos verificados.');status.textContent=result.motivo;retry.hidden=true;return;}
-            for(const el of document.querySelectorAll('[data-dashboard-metric]'))if(el!==users)metric(el,result.indicadores[el.dataset.dashboardMetric]);
+            const indicators = { ...result.indicadores, ...result.operacion };
+            for (const element of document.querySelectorAll('[data-dashboard-metric]')) {
+                if (element !== users) metric(element, indicators[element.dataset.dashboardMetric]);
+            }
             evolucion(get('farmaciaDashboardEvolucion'),result.graficos.evolucion,result.periodo?.hasta||query.get('hasta'));
             estados(get('farmaciaDashboardEstados'),result.graficos.estados);
             destacados(get('farmaciaDashboardDestacados'),result.destacados);
             for(const el of document.querySelectorAll('[data-dashboard-chart]'))chart(el,result.graficos[el.dataset.dashboardChart]);
             monthly(result.graficos.pendientesMes,result.graficos.completadasMes);
+            renderStockMetrics(result.existencias);
             const stock=get('farmaciaDashboardStock');stock.replaceChildren();
             if(!result.existencias)stock.append(node('p','Existencias propias pendientes de activación autorizada. No se usa el saldo global como saldo de tu farmacia.'));
             else if(!result.alertasStock.length)stock.append(node('p','Sin medicamentos con existencias bajas.'));
             else for(const med of result.alertasStock){const item=node('article','');item.className='farmacia-stock-alert';item.append(node('strong',med.nombre),node('span',med.presentacion||'Sin presentación registrada'),node('span',`${med.disponibles} unidades libres`));stock.append(item);}
             const activity=get('farmaciaDashboardActividad');activity.replaceChildren();
-            for(const row of result.actividad){const item=node('article','');item.className='farmacia-activity';const link=node('a','Solicitud #'+row.id);link.href='/pages/farmacia-solicitudes.html?id='+encodeURIComponent(row.id);item.append(link,node('span',row.paciente),node('time',new Date(row.fecha).toLocaleDateString('es-CO')),node('span',row.estado));activity.append(item);}
+            for (const row of result.actividad) {
+                const item = node('article');
+                item.className = 'farmacia-activity';
+                const link = node('a', 'Solicitud #' + row.id);
+                link.href = '/pages/farmacia-solicitudes.html?id=' + encodeURIComponent(row.id);
+                const icon = node('i');
+                icon.className = 'fa-solid fa-clipboard-list';
+                icon.setAttribute('aria-hidden', 'true');
+                const copy = node('div');
+                copy.append(link, node('span', row.paciente), node('time', new Date(row.fecha).toLocaleDateString('es-CO')));
+                item.append(icon, copy, node('span', stateNames[row.estado] || row.estado));
+                activity.append(item);
+            }
             if(!result.actividad.length)activity.append(node('p','Sin actividad autorizada en este periodo.'));
             const comparison=result.tendencia;
             trend.hidden=!(comparison?.anterior>0&&Number.isFinite(comparison.variacionPorcentual));

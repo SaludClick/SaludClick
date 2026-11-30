@@ -6,7 +6,7 @@ const porId = id => document.getElementById(id);
 const fecha = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' });
 const secciones = { '#solicitudes': 'Ir a Solicitudes', '#farmacias': 'Ir a Farmacias vinculadas', '#perfil': 'Ir a Perfil' };
 const tipos = {
-    ACTIVACION: 'Cuenta EPS', PERFIL: 'Perfil', SOLICITUD: 'Solicitud',
+    ACTIVACION: 'Cuenta IPS', PERFIL: 'Perfil', SOLICITUD: 'Solicitud',
     SOLICITUD_NUEVA: 'Solicitud', SOLICITUD_ESTADO: 'Solicitud',
     FARMACIA: 'Convenio', FARMACIA_VINCULADA: 'Convenio', FARMACIA_DESVINCULADA: 'Convenio'
 };
@@ -44,7 +44,7 @@ export function iniciarNotificaciones() {
         if (error.status === 403) {
             bloqueada = true;
             contador(0);
-            return 'Acceso denegado. La cuenta no tiene una vinculación EPS vigente.';
+            return 'Acceso denegado. La cuenta no tiene una vinculación IPS vigente.';
         }
         return error.message;
     }

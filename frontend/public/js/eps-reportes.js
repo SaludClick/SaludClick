@@ -61,7 +61,7 @@ export function iniciarReportes() {
                 ['Farmacias vinculadas', [['Total', farmacias.total], ['Vigentes', farmacias.activas],
                     ...farmacias.recientes.map(f => [`${f.nombre || 'Nombre sin registrar'} · ID ${f.id}`, f.activa ? 'Vigente' : 'Inactivo'])]]
             ];
-            csv = [['EPS', 'Desde', 'Hasta', 'Sección', 'Indicador', 'Valor'],
+            csv = [['IPS', 'Desde', 'Hasta', 'Sección', 'Indicador', 'Valor'],
                 ...resumen.flatMap(([seccion, filas]) => filas.map(([indicador, valor]) =>
                     [eps.nombre, query.get('desde') || '', query.get('hasta') || '', seccion, indicador, valor]))];
             datos.replaceChildren(...resumen.map(([titulo, filas]) => tabla(titulo, filas)));

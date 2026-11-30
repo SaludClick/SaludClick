@@ -1,5 +1,12 @@
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
+const { productionConfigurationErrors, verifyPrivateUploadsMount } = require("./src/config/production-readiness");
+const configurationErrors = productionConfigurationErrors();
+if (configurationErrors.length) {
+    console.error("Configuración de producción incompleta:");
+    for (const error of configurationErrors) console.error(`- ${error}`);
+    process.exit(1);
+}
 const pool = require("./src/config/database");
 const prisma = require("./src/config/prisma");
 const app = require("./src/app");
@@ -29,6 +36,7 @@ require('./src/sockets/farmacia-notificaciones.socket').attachFarmaciaNotificati
 
 async function startServer() {
     try {
+        await verifyPrivateUploadsMount();
         await pool.query("SELECT 1");
         console.log("✅ Conexión a PostgreSQL exitosa");
         await prisma.$connect();
@@ -50,6 +58,8 @@ async function startServer() {
 startServer();
 
 async function shutdown() {
+    httpServer.close();
+    await require("./src/middlewares/recovery-rate-limit.middleware").closeRateLimitStore().catch(() => {});
     await require("./src/config/eps-prisma").cerrarConexionEPS();
     await pool.end();
     await prisma.$disconnect();

@@ -29,18 +29,20 @@ function suffix() {
     return crypto.randomBytes(6).toString("hex");
 }
 
-async function createFixture(t, { stock = 8, medicineCount = 1 } = {}) {
+async function createFixture(t, { stock = 8, medicineCount = 1, roleId = null } = {}) {
     const fixture = { roles: [], categories: [], users: [], medications: [] };
     t.after(() => deleteFixture(fixture));
     const connection = await pool.connect();
     const run = suffix();
     try {
         await connection.query("BEGIN");
-        const role = await connection.query(
-            "INSERT INTO roles (nombre, descripcion) VALUES ($1, $2) RETURNING id",
-            [`it_${run}`, "PostgreSQL integration fixture"]
-        );
-        fixture.roles.push(role.rows[0].id);
+        if (roleId === null) {
+            const role = await connection.query(
+                "INSERT INTO roles (nombre, descripcion) VALUES ($1, $2) RETURNING id",
+                [`it_${run}`, "PostgreSQL integration fixture"]
+            );
+            fixture.roles.push(role.rows[0].id);
+        }
 
         const category = await connection.query(
             "INSERT INTO categorias (nombre, descripcion) VALUES ($1, $2) RETURNING id",
@@ -59,7 +61,7 @@ async function createFixture(t, { stock = 8, medicineCount = 1 } = {}) {
                 `it.${run}@example.test`,
                 `IT${run}`,
                 "integration-only-not-a-real-password",
-                fixture.roles[0]
+                roleId ?? fixture.roles[0]
             ]
         );
         fixture.users.push(user.rows[0].id);
@@ -335,7 +337,7 @@ test("error real de unicidad en el pago revierte pedido, detalle e inventario", 
 });
 
 test("pedido e idempotencia sobreviven al reinicio del backend", async t => {
-    const fixture = await createFixture(t);
+    const fixture = await createFixture(t, { roleId: 2 });
     const key = crypto.randomUUID();
     const worker = path.join(__dirname, "postgres-backend-worker.cjs");
 

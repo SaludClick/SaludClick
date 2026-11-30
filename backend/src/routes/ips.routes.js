@@ -1,7 +1,10 @@
 const { Router } = require("express");
 const { validarJWT } = require("../middlewares/auth.middleware");
 
-function createIpsRouter({ query = (...args) => require("../config/database").query(...args) } = {}) {
+function createIpsRouter({
+    query = (...args) => require("../config/database").query(...args),
+    consultar
+} = {}) {
     const router = Router();
     router.get("/verificar-acceso", validarJWT, async (req, res) => {
         res.set("Cache-Control", "no-store");
@@ -32,6 +35,21 @@ function createIpsRouter({ query = (...args) => require("../config/database").qu
             return res.status(503).json({ ok: false, mensaje: "No fue posible comprobar el acceso IPS." });
         }
     });
+    router.get("/consulta/:modulo", validarJWT, async (req, res) => {
+        res.set("Cache-Control", "no-store");
+        if ((req.usuario.rol_id ?? req.usuario.rol) !== 4) {
+            return res.status(403).json({ ok: false, mensaje: "Acceso restringido al personal de IPS." });
+        }
+        try {
+            consultar ??= require("../services/ips-consulta.service").crearConsultaIps(require("../config/database"));
+            return res.json({ ok: true, datos: await consultar(req.usuario, req.params.modulo, req.query) });
+        } catch (error) {
+            if (error.public) return res.status(error.status).json({ ok: false, mensaje: error.message });
+            console.error("Error de consulta IPS.", error.code || error.name);
+            return res.status(503).json({ ok: false, mensaje: "No fue posible completar la consulta IPS." });
+        }
+    });
+
     return router;
 }
 

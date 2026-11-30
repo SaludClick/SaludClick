@@ -8,7 +8,7 @@ const {
     validarCrearCuenta
 } = require("../validators/admin.validator");
 
-const UPLOAD_DIR = path.resolve(__dirname, "../../private_uploads");
+const UPLOAD_DIR = require("../config/formulas-privadas");
 
 async function listarPedidos() {
     return adminRepository.pedidos();

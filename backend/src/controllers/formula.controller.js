@@ -3,8 +3,9 @@ const fs = require("fs/promises");
 const path = require("path");
 const crypto = require("crypto");
 const repo = require("../repositories/formula.repository");
+const { scanBuffer } = require("../services/private-file-scanner.service");
 
-const UPLOAD_DIR = path.join(__dirname, "../../private_uploads");
+const UPLOAD_DIR = require("../config/formulas-privadas");
 const ALLOWED = new Set(["application/pdf","image/jpeg","image/png","image/webp"]);
 const MAX = 5 * 1024 * 1024;
 
@@ -32,13 +33,17 @@ async function crear(req,res) {
         const { nombre, descripcion, archivo } = req.body || {};
         if (!nombre || !archivo) return res.status(400).json({ok:false,mensaje:"Nombre y archivo son obligatorios."});
         const {mime,buffer}=parseBase64(archivo);
-        await fs.mkdir(UPLOAD_DIR,{recursive:true});
+        if (process.env.NODE_ENV === "production" || process.env.CLAMSCAN_PATH) {
+            const ext = mime === "application/pdf" ? ".pdf" : mime === "image/png" ? ".png" : mime === "image/webp" ? ".webp" : ".jpg";
+            await scanBuffer(buffer, ext);
+        }
+        await fs.mkdir(UPLOAD_DIR,{recursive:true,mode:0o700});
         const ext = mime==="application/pdf"?".pdf":mime==="image/png"?".png":mime==="image/webp"?".webp":".jpg";
         const stored = `${crypto.randomUUID()}${ext}`;
-        await fs.writeFile(path.join(UPLOAD_DIR,stored),buffer,{flag:"wx"});
+        await fs.writeFile(path.join(UPLOAD_DIR,stored),buffer,{flag:"wx",mode:0o600});
         const id=await repo.crear({usuarioId:req.usuario.id,nombreArchivo:stored,nombreOriginal:String(nombre).slice(0,180),tipoMime:mime,tamano:buffer.length,descripcion});
         res.status(201).json({ok:true,mensaje:"Fórmula cargada correctamente.",formula:{id,nombre:String(nombre).slice(0,180),estado:"PENDIENTE"}});
-    } catch(e) { res.status(400).json({ok:false,mensaje:publicMessage(e,"No se pudo cargar la fórmula.")}); }
+    } catch(e) { res.status(e.status || 400).json({ok:false,mensaje:publicMessage(e,"No se pudo cargar la fórmula.")}); }
 }
 async function listar(req,res){ try{res.json({ok:true,formulas:await repo.listarUsuario(req.usuario.id),adjuntarASolicitud:require('../config/farmacia-solicitudes').habilitadas()});}catch(e){res.status(500).json({ok:false,mensaje:"No se pudieron cargar tus fórmulas."});}}
 async function ver(req,res){
@@ -52,6 +57,7 @@ async function ver(req,res){
         const file = path.join(directory, f.nombre_archivo);
         if (await fs.realpath(file) !== file || !(await fs.stat(file)).isFile()) return res.sendStatus(404);
         res.setHeader("Content-Type",f.tipo_mime); res.setHeader("Content-Disposition",`inline; filename="${String(f.nombre_original).replace(/["\r\n]/g,"_")}"`);
+        res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
         res.sendFile(file);
     }catch(e){res.status(404).json({ok:false,mensaje:"No se pudo abrir la fórmula."});}
 }

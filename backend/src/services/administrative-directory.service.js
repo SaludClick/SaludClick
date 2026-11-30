@@ -30,7 +30,7 @@ function unifiedRows(accounts,affiliates){
 function directoryFilters(query={}){
     const f=v.filters(query);
     f.origen=v.text(query.origen,'Origen',20,false);f.tipo_registro=v.text(query.tipo_registro,'Tipo de registro',30,false);f.estado_afiliacion=v.text(query.estado_afiliacion,'Estado de afiliación',100,false);
-    if(!['','SALUDCLICK','EPS'].includes(f.origen)||!['','CUENTAS','AFILIADOS','SIN_CUENTA','VINCULADOS'].includes(f.tipo_registro)||!['','ACTIVO','INACTIVO','SIN_ESTADO','SIN_CUENTA'].includes(f.estado)||f.rol_id&&![1,2,3,4].includes(f.rol_id))v.fail('Filtros del directorio no permitidos.');
+    if(!['','SALUDCLICK','EPS'].includes(f.origen)||!['','CUENTAS','AFILIADOS','SIN_CUENTA','VINCULADOS'].includes(f.tipo_registro)||!['','ACTIVO','INACTIVO','SIN_ESTADO','SIN_CUENTA'].includes(f.estado)||f.rol_id&&![1,2,3,4,5].includes(f.rol_id))v.fail('Filtros del directorio no permitidos.');
     return f;
 }
 function filterRows(rows,f){

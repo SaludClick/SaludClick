@@ -108,7 +108,9 @@ async function iniciarSesion(
         recordar
     );
 
-    alert(`¡Bienvenido, ${resultado.usuario.nombre || "Usuario"}!`);
+    alert(rolUsuario(resultado.usuario) === ROLES.EPS
+        ? "Bienvenido, IPS"
+        : `¡Bienvenido, ${resultado.usuario.nombre || "Usuario"}!`);
 
     let inicio = paginaInicio(resultado.usuario);
     if (rolUsuario(resultado.usuario) === ROLES.EPS) {
@@ -215,10 +217,33 @@ document.addEventListener("DOMContentLoaded", () => {
 // ==========================================
 
 window.handleGoogleCredentialResponse = async function (response) {
+    const googleMessage = document.getElementById("googleLoginMessage");
+    const mostrarMensajeGoogle = (mensaje, tipo = "error") => {
+        if (!googleMessage) return;
+        googleMessage.textContent = mensaje;
+        googleMessage.classList.toggle("is-success", tipo === "success");
+        googleMessage.hidden = !mensaje;
+        googleMessage.setAttribute("role", tipo === "error" ? "alert" : "status");
+    };
+    const mostrarAccesoDenegado = () => {
+        if (!googleMessage) return;
+        const icono = document.createElement("i");
+        icono.className = "fa-solid fa-triangle-exclamation";
+        icono.setAttribute("aria-hidden", "true");
+        const contenido = document.createElement("span");
+        contenido.innerHTML = "<strong>Acceso denegado</strong><span>Tu correo electrónico no está autorizado para acceder a SaludClick.</span>";
+        googleMessage.replaceChildren(icono, contenido);
+        googleMessage.classList.remove("is-success");
+        googleMessage.classList.add("is-denied");
+        googleMessage.hidden = false;
+        googleMessage.setAttribute("role", "alert");
+    };
+    mostrarMensajeGoogle("");
+    googleMessage?.classList.remove("is-denied");
+
     if (!response || !response.credential) {
         console.error("Google no entregó credential:", response);
-
-        alert("Google no devolvió una credencial válida.");
+        mostrarMensajeGoogle("Google no devolvió una credencial válida.");
         return;
     }
 
@@ -235,7 +260,6 @@ window.handleGoogleCredentialResponse = async function (response) {
             },
             body: JSON.stringify({
                 credential: response.credential,
-                password: document.getElementById("password")?.value || undefined,
                 recaptchaToken
             })
         });
@@ -246,10 +270,8 @@ window.handleGoogleCredentialResponse = async function (response) {
         if (!respuesta.ok || !resultado.ok) {
             console.error("Error Google:", resultado);
 
-            alert(
-                resultado.mensaje ||
-                "No fue posible iniciar sesión con Google."
-            );
+            if (respuesta.status === 401) mostrarAccesoDenegado();
+            else mostrarMensajeGoogle(resultado.mensaje || "No fue posible iniciar sesión con Google.");
             return;
         }
 
@@ -259,7 +281,7 @@ window.handleGoogleCredentialResponse = async function (response) {
         reiniciarRecaptcha();
         console.error("Error en Google Login:", error);
 
-        alert("No fue posible conectar con el servidor.");
+        mostrarMensajeGoogle("No fue posible conectar con el servidor.");
     }
 };
 

@@ -19,6 +19,16 @@
   <p id="farmaciaOrdersStatus" role="status" aria-live="polite"></p>
   <div id="farmaciaOrders" aria-live="polite" aria-busy="false"></div>
   <nav class="farmacia-pagination" aria-label="Páginas de solicitudes"><button type="button" id="ordersPrevious" disabled>Anterior</button><span id="ordersPage"></span><button type="button" id="ordersNext" disabled>Siguiente</button></nav>
+  <dialog id="farmaciaFormulaViewer" class="farmacia-orders-dialog farmacia-formula-viewer" aria-labelledby="farmaciaFormulaViewerTitle">
+    <div class="farmacia-orders-dialog-heading">
+      <h2 id="farmaciaFormulaViewerTitle">Fórmula médica</h2>
+      <button id="farmaciaFormulaCerrar" type="button" autofocus>Cerrar visor</button>
+    </div>
+    <div class="farmacia-formula-frames">
+      <iframe id="farmaciaFormulaFrame" title="Fórmula médica"></iframe>
+      <iframe id="farmaciaAuthorizationFrame" title="Autorización IPS" hidden></iframe>
+    </div>
+  </dialog>
   <dialog id="farmaciaSolicitudDetalle" class="farmacia-orders-dialog" aria-labelledby="farmaciaSolicitudDetalleTitle">
     <div class="farmacia-orders-dialog-heading"><h2 id="farmaciaSolicitudDetalleTitle">Detalle de solicitud</h2><button id="farmaciaSolicitudCerrar" type="button">Cerrar detalle</button></div>
     <div id="farmaciaSolicitudDetalleContent" aria-busy="false"></div>
@@ -40,6 +50,32 @@
   @media (max-width: 900px) {
     .farmacia-requests-table td > div { min-width: 0; }
   }
+  .farmacia-request-patient { display: grid; gap: .35rem; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+  .farmacia-request-patient strong { display: block; line-height: 1.35; }
+  .farmacia-patient-document { font-variant-numeric: tabular-nums; }
+  .farmacia-formula-card {
+    display: grid; gap: .65rem; min-width: 0; padding: .7rem;
+    border: 1px solid var(--theme-border, #dbe4ee); border-radius: .75rem;
+    background: var(--theme-surface, #f1f5f9);
+  }
+  .farmacia-request-documents { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.25rem), 1fr)); gap: .55rem; }
+  @media (min-width: 1100px) {
+    .farmacia-requests-table td[data-label="Fórmula médica"] { min-width: 20rem; }
+  }
+  .farmacia-formula-heading, .farmacia-formula-buttons { display: flex; gap: .55rem; align-items: center; }
+  .farmacia-formula-heading { white-space: normal; overflow-wrap: anywhere; }
+  .farmacia-formula-heading > div { min-width: 0; }
+  .farmacia-formula-heading :is(strong, small) { display: block; }
+  .farmacia-formula-heading i { flex: none; color: #087f8c; font-size: 1.15rem; }
+  .farmacia-formula-buttons { flex-wrap: wrap; }
+  .farmacia-formula-buttons button { margin: 0; min-height: 44px; }
+  .farmacia-requests-table .farmacia-formula-status { margin: 0; font-size: .82rem; color: var(--theme-muted, #475569); }
+  .farmacia-formula-status:empty { display: none; }
+  .farmacia-orders-dialog.farmacia-formula-viewer { width: min(72rem, calc(100% - 1rem)); max-height: 96dvh; padding: clamp(.65rem, 2vw, 1.25rem); }
+  .farmacia-formula-viewer h2 { margin: 0; font-size: clamp(1rem, 2vw, 1.35rem); }
+  .farmacia-formula-frames { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); gap: .65rem; }
+  .farmacia-formula-viewer iframe[hidden] { display: none; }
+  .farmacia-formula-viewer iframe { display: block; width: 100%; height: 75dvh; margin-top: .75rem; border: 1px solid var(--theme-border, #dbe4ee); border-radius: .5rem; }
   .farmacia-formula-actions button { margin: .25rem .5rem .25rem 0; }
   .farmacia-formula-actions [role="status"]:empty { display: none; }
   .farmacia-order-resumen {

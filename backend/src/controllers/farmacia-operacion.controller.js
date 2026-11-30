@@ -19,7 +19,9 @@ module.exports={
     ruta:handle((s,r)=>s.ruta(r.usuario,r.params.epsId,r.query,r.body)),
     listar:handle((s,r)=>s.listar(user(r),r.query)),
     detalle:handle((s,r)=>s.detalle(user(r),r.params.id,r.query)),
-    avanzar:handle((s,r)=>s.avanzar(user(r),r.params.id,r.query,r.body,r.app.get('farmaciaNotificationEvents'))),
+    avanzar:handle((s,r)=>Object.hasOwn(r.body||{},'items')
+        ?s.guardarItemsFormula(user(r),r.params.id,r.query,r.body)
+        :s.avanzar(user(r),r.params.id,r.query,r.body,r.app.get('farmaciaNotificationEvents'))),
     asignar:handle((s,r)=>s.asignar(r.usuario,r.params.id,r.query,r.body,r.app.get('farmaciaNotificationEvents')),201),
     permisos:handle((s,r)=>s.permisos(user(r),r.query)),
     crear:handle((s,r)=>s.guardar(user(r),null,r.query,r.body),201),

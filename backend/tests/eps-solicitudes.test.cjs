@@ -468,7 +468,7 @@ test('Edge: Solicitudes abre el listado real de prueba, filtra y muestra el deta
         await evaluate('document.getElementById("epsNavSolicitudes").click()');
         await until(() => evaluate('document.getElementById("epsSolicitudesFilas").rows.length === 2'));
         const fila = await evaluate('document.getElementById("epsSolicitudesFilas").rows[0].textContent');
-        assert.match(fila, /Nombre Original.*CC 00100.*EPS VidaPlena.*Farmacia VidaSalud.*Cantidad 2.*Archivo no autorizado para EPS/);
+        assert.match(fila, /Nombre Original.*CC 00100.*EPS VidaPlena.*Farmacia VidaSalud.*Cantidad 2.*Archivo no autorizado para IPS/);
         assert.equal(await evaluate('document.getElementById("epsNavSolicitudes").getAttribute("aria-current")'), 'location');
         await evaluate('document.getElementById("epsSolicitudesFilas").rows[0].querySelector("button").click()');
         await until(() => evaluate('document.getElementById("epsSolicitudResumen").textContent.includes("Farmacia VidaSalud · ID 4")'));
@@ -477,7 +477,7 @@ test('Edge: Solicitudes abre el listado real de prueba, filtra y muestra el deta
         assert.match(detalle, /Cantidad 2/);
         assert.match(detalle, /Sin cambios registrados/);
         assert.match(detalle, /Nombre Original.*CC 00100.*EPS VidaPlena/);
-        assert.match(detalle, /Archivo no autorizado para EPS/);
+        assert.match(detalle, /Archivo no autorizado para IPS/);
         assert.equal(await evaluate('document.querySelectorAll("#epsSolicitudDatos a").length'), 0);
         await evaluate(`document.getElementById("epsSolicitudDetalle").close();
             const form = document.getElementById("epsSolicitudesFiltros");

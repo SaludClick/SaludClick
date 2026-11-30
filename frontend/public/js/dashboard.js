@@ -1,14 +1,43 @@
-import { checkAuthGuard, getCurrentUser, getToken, actualizarUsuarioSesion } from "./auth.js";
+import { checkAuthGuard, getCurrentUser, getToken, actualizarUsuarioSesion, logout } from "./auth.js";
 import { apiFetch } from "./api.js";
+import { estadoSolicitudFormula } from "./pedido-temporal.js";
 
 if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
     const summary = document.querySelector(".dashboard-stats");
     const status = document.getElementById("dashboardEstado");
     const identity = document.querySelector(".dashboard-user");
     const identityStatus = document.getElementById("dashboardIdentidadEstado");
-    const fields = ["totalPedidos", "totalFormulas", "pedidosActivos", "totalGastado"];
-    const names = ["nombreUsuarioTop", "nombreUsuario", "nombreUsuarioPanel"];
-    const money = new Intl.NumberFormat("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 });
+    const fields = ["totalPedidos", "totalFormulas", "pedidosActivos"];
+    const names = ["nombreUsuarioTop"];
+    const tracking = document.getElementById("patientTracking");
+    const trackingStatus = document.getElementById("patientTrackingStatus");
+    const stages = ["Recibido", "Preparado", "Enviado", "Entregado"];
+    document.getElementById("logout").addEventListener("click", logout);
+
+    function showLatestOrder(orders) {
+        const order = orders[0];
+        trackingStatus.textContent = order ? "" : "Todavía no tienes pedidos para seguir.";
+        if (!order) return;
+        const legacy = { PENDIENTE: "Recibido", APROBADA: "Recibido", PREPARANDO: "En preparación",
+            LISTA: "Preparado", ENTREGADA: "Entregado", CANCELADA: "Cancelado" };
+        const status = order.solo_formula ? estadoSolicitudFormula(order.estado_dispensacion) : legacy[order.estado];
+        const title = document.createElement("p");
+        title.textContent = `Pedido #${order.id} · ${status || "Estado por confirmar"}`;
+        tracking.append(title);
+        const index = stages.indexOf(status);
+        if (index < 0) return;
+        const progress = document.createElement("ol");
+        progress.className = "role-progress";
+        progress.setAttribute("aria-label", "Etapas del pedido");
+        stages.forEach((stage, position) => {
+            const step = document.createElement("li");
+            step.textContent = stage;
+            step.toggleAttribute("data-reached", position <= index);
+            if (position === index) step.setAttribute("aria-current", "step");
+            progress.append(step);
+        });
+        tracking.append(progress);
+    }
     let generation = 0;
     let controller;
 
@@ -25,6 +54,9 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
         summary?.setAttribute("aria-busy", String(value === "loading"));
     }
     function clear() {
+        tracking.replaceChildren();
+        tracking.setAttribute("aria-busy", "true");
+        trackingStatus.textContent = "Consultando tus pedidos…";
         for (const id of fields) text(id, "—");
         for (const id of names) text(id, "Usuario");
         text("bienvenida", "Bienvenido");
@@ -33,6 +65,8 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
     }
     function expired() {
         clear();
+        tracking.setAttribute("aria-busy", "false");
+        trackingStatus.textContent = "Inicia sesión para consultar tus pedidos.";
         identity?.setAttribute("aria-busy", "false");
         if (identityStatus) identityStatus.textContent = "Sesión expirada";
         state("expired", "Tu sesión expiró. Inicia sesión nuevamente.");
@@ -53,9 +87,10 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
         state("loading", "Cargando información...");
         const sessionId = user?.id;
         const current = () => request === generation && token === getToken() && sessionId === getCurrentUser()?.id;
-        const [profile, statistics] = await Promise.allSettled([
+        const [profile, statistics, orders] = await Promise.allSettled([
             apiFetch("/api/auth/profile", { signal: controller.signal }),
-            apiFetch("/api/dashboard/me", { signal: controller.signal })
+            apiFetch("/api/dashboard/me", { signal: controller.signal }),
+            apiFetch("/api/pedidos", { signal: controller.signal })
         ]);
         if (request !== generation) return;
         if (!getToken()) {
@@ -64,6 +99,8 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
         }
         if (!current()) {
             clear();
+            tracking.setAttribute("aria-busy", "false");
+            trackingStatus.textContent = "La sesión cambió. Vuelve a cargar tus pedidos.";
             identity?.setAttribute("aria-busy", "false");
             state("error", "La sesión cambió. Vuelve a cargar tu información.");
             return;
@@ -87,6 +124,12 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
             if (identityStatus) identityStatus.textContent = "No se pudo verificar tu identidad. Vuelve a cargar la página.";
         }
         identity?.setAttribute("aria-busy", "false");
+        tracking.setAttribute("aria-busy", "false");
+        if (profile.status === "fulfilled" && !invalidIdentity && orders.status === "fulfilled" && Array.isArray(orders.value.pedidos)) {
+            showLatestOrder([...orders.value.pedidos].sort((a, b) => new Date(b.fecha) - new Date(a.fecha) || b.id - a.id));
+        } else {
+            trackingStatus.textContent = "No se pudo verificar el seguimiento de tus pedidos.";
+        }
         if (invalidIdentity) {
             state("error", "No se pudo verificar que la información corresponda a tu sesión.");
             return;
@@ -97,19 +140,17 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
         }
         const data = statistics.value.estadisticas;
         const counts = [data?.pedidos, data?.formulas, data?.pedidosActivos];
-        if (!counts.every(value => Number.isSafeInteger(value) && value >= 0) ||
-            typeof data?.totalPagado !== "number" || !Number.isFinite(data.totalPagado) || data.totalPagado < 0) {
+        if (!counts.every(value => Number.isSafeInteger(value) && value >= 0)) {
             state("error", "El servidor no devolvió un resumen válido. Vuelve a cargar la página.");
             return;
         }
-        fields.slice(0, 3).forEach((id, index) => text(id, String(counts[index])));
-        text("totalGastado", money.format(data.totalPagado));
-        const empty = counts.every(value => value === 0) && data.totalPagado === 0;
+        fields.forEach((id, index) => text(id, String(counts[index])));
+        const empty = counts.every(value => value === 0);
         if (profile.status === "rejected") {
             state("error", "Resumen cargado, pero no se pudo verificar tu identidad. Vuelve a cargar la página.");
             return;
         }
-        state(empty ? "empty" : "loaded", empty ? "Sin registros: todavía no tienes pedidos, fórmulas ni pagos registrados." : "Información cargada.");
+        state(empty ? "empty" : "loaded", empty ? "Todavía no tienes pedidos ni fórmulas registradas." : "");
     }
     load();
     window.addEventListener("pageshow", event => { if (event.persisted) load(); });

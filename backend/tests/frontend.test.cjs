@@ -115,6 +115,13 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
         if(await administrativeFixture.handle(req,res))return;
         if(req.url==='/socket.io/socket.io.js'){res.writeHead(200,{'Content-Type':'text/javascript'});res.end('/* realtime unavailable in isolated fixture */');return;}
         const pathname = new URL(req.url, 'http://localhost').pathname;
+        if (dashboardFixture && pathname === '/api/pedidos') {
+            const pedidos = dashboardFixture.statistics?.pedidos === 0 ? [] :
+                [{ id: 81, fecha: '2026-11-14T12:00:00Z', solo_formula: true, estado_dispensacion: 'EN_REPARTO' }];
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ ok: true, pedidos }));
+            return;
+        }
         if (dashboardFixture && ['/api/auth/profile', '/api/dashboard/me'].includes(pathname)) {
             const config = { ...dashboardFixture };
             const second = req.headers.authorization === 'Bearer patient-b';
@@ -545,7 +552,12 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
     async function value(selector, text) { await evaluate(`document.querySelector(${JSON.stringify(selector)}).value = ${JSON.stringify(text)}`); }
     async function enter(selector) { await evaluate(`document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))`); }
     const visibleNames = () => evaluate(`[...document.querySelectorAll('#catalogoMedicamentos .mc-card h3')].map(node => node.textContent)`);
-    const catalogReady = () => evaluate('Array.isArray(window.saludClickCatalogo) && window.saludClickCatalogo.length === 5');
+    const catalogReady = () => evaluate(`(()=>{
+        const grid=document.getElementById('catalogoMedicamentos');
+        const state=document.getElementById('catalogoEstado')?.dataset.state;
+        if(grid)return grid.getAttribute('aria-busy')==='false'&&['loaded','empty'].includes(state);
+        return Array.isArray(window.saludClickCatalogo)&&window.saludClickCatalogo.length===5;
+    })()`);
     const state = () => evaluate(`JSON.parse(localStorage.getItem('saludclick_pedido_temporal_v1'))`);
     async function clickCartControl(name, controlIndex) {
         await until(() => evaluate(`[...document.querySelectorAll('#detallePedido .mc-selection-item')].some(row=>row.querySelector('strong')?.textContent.includes(${JSON.stringify(name)}))`));
@@ -1006,7 +1018,7 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
         }
     });
     await t.test('sesiÃ³n: cinco medicamentos, confirmar, logout limpia destino y volver exige login', async () => {
-        await evaluate(`localStorage.setItem('saludclick_token','frontend-test-only'); localStorage.setItem('saludclick_user',JSON.stringify({nombre:'Prueba',correo:'prueba@example.com'}))`);
+        await evaluate(`sessionStorage.clear(); localStorage.setItem('saludclick_token','frontend-test-only'); localStorage.setItem('saludclick_user',JSON.stringify({nombre:'Prueba',correo:'prueba@example.com',rol:2}))`);
         await go('/pages/medicamentos.html'); await until(catalogReady); await click('#vaciarPedido');
         for (const [index,id] of [1,2,3,4,5].entries()) {
             await click(`[data-medicamento-id="${id}"]`);
@@ -1450,22 +1462,24 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
     }
     const dashboardState = state => evaluate(`document.querySelector('#dashboardEstado')?.dataset.state === ${JSON.stringify(state)}`);
     try {
-        await t.test('dashboard paciente: carga, cuatro valores reales de la respuesta e identidad verificada', async () => {
+        await t.test('dashboard paciente: carga, tres indicadores reales e identidad verificada', async () => {
             await patientDashboard({ delay: 1000 });
             assert.equal(await dashboardState('loading'), true);
             assert.equal(await evaluate(`document.querySelector('.dashboard-stats').getAttribute('aria-busy')`), 'true');
-            assert.deepEqual(await evaluate(`['totalPedidos','totalFormulas','pedidosActivos','totalGastado'].map(id=>document.getElementById(id).textContent)`), ['—','—','—','—']);
-            assert.equal(await evaluate(`document.querySelector('#nombreUsuarioPanel').textContent.trim()`), 'Usuario');
+            assert.deepEqual(await evaluate(`['totalPedidos','totalFormulas','pedidosActivos'].map(id=>document.getElementById(id).textContent)`), ['—','—','—']);
+            assert.equal(await evaluate(`document.querySelector('#nombreUsuarioTop').textContent.trim()`), 'Usuario');
             await until(() => dashboardState('loaded'));
             assert.deepEqual(await evaluate(`['totalPedidos','totalFormulas','pedidosActivos'].map(id=>document.getElementById(id).textContent)`), ['5','3','2']);
-            assert.equal(await evaluate(`document.querySelector('#totalGastado').textContent === new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(12500)`), true);
-            assert.deepEqual(await evaluate(`['nombreUsuarioTop','nombreUsuario','nombreUsuarioPanel'].map(id=>document.getElementById(id).textContent)`), ['Ana','Ana','Ana']);
+            assert.equal(await evaluate(`Boolean(document.querySelector('#totalGastado'))`), false);
+            assert.equal(await evaluate(`document.querySelector('#nombreUsuarioTop').textContent`), 'Ana');
+            assert.equal(await evaluate(`document.querySelector('#patientTracking [aria-current="step"]').textContent`), 'Enviado');
+            assert.equal(await evaluate(`document.querySelector('#catalogoTitulo + p + a').getAttribute('href')`), 'medicamentos.html');
             assert.equal(await evaluate(`JSON.parse(sessionStorage.getItem('saludclick_user')).nombre`), 'Ana');
             assert.equal(await evaluate(`localStorage.getItem('saludclick_token')`), null);
             for (const width of [1440,768,390,320]) {
                 await send('Emulation.setDeviceMetricsOverride', {width,height:900,deviceScaleFactor:1,mobile:false});
                 assert.equal(await evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
-                assert.equal(await evaluate(`document.querySelectorAll('.dashboard-stat').length`), 4);
+                assert.equal(await evaluate(`document.querySelectorAll('.dashboard-stats .ad-stat').length`), 3);
             }
             await send('Emulation.clearDeviceMetricsOverride');
         });
@@ -1473,7 +1487,7 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
             await patientDashboard({ statistics: { pedidos:0, formulas:0, pedidosActivos:0, totalPagado:0 } });
             await until(() => dashboardState('empty'));
             assert.deepEqual(await evaluate(`['totalPedidos','totalFormulas','pedidosActivos'].map(id=>document.getElementById(id).textContent)`), ['0','0','0']);
-            assert.match(await evaluate(`document.querySelector('#dashboardEstado').textContent`), /Sin registros/);
+            assert.match(await evaluate(`document.querySelector('#dashboardEstado').textContent`), /Todavía no tienes pedidos/);
         });
         await t.test('dashboard paciente: errores HTTP y de conexion no se muestran como ceros; permite recarga', async () => {
             for (const config of [{statsStatus:503},{disconnect:true}]) {
@@ -1487,10 +1501,10 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
             await until(() => dashboardState('loaded'));
         });
         await t.test('dashboard paciente: respuestas incompletas o invalidas no inventan indicadores', async () => {
-            for (const statistics of [{pedidos:0,formulas:0},{pedidos:1,formulas:0,pedidosActivos:-1,totalPagado:1},{pedidos:1,formulas:0,pedidosActivos:1,totalPagado:'incorrecto'}]) {
+            for (const statistics of [{pedidos:0,formulas:0},{pedidos:1,formulas:0,pedidosActivos:-1,totalPagado:1}, {pedidos:1,formulas:'incorrecto',pedidosActivos:1}]) {
                 await patientDashboard({ statistics });
                 await until(() => dashboardState('error'));
-                assert.equal(await evaluate(`document.querySelector('#totalGastado').textContent`), '—');
+                assert.equal(await evaluate(`document.querySelector('#totalPedidos').textContent`), '—');
             }
         });
         await t.test('dashboard paciente: identidad ajena o de otro rol impide mostrar el resumen', async () => {
@@ -1498,13 +1512,13 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
                 await patientDashboard({ identity });
                 await until(() => dashboardState('error'));
                 assert.equal(await evaluate(`document.querySelector('#totalPedidos').textContent`), '—');
-                assert.equal(await evaluate(`document.querySelector('#nombreUsuarioPanel').textContent`), 'Usuario');
+                assert.equal(await evaluate(`document.querySelector('#nombreUsuarioTop').textContent`), 'Usuario');
             }
         });
         await t.test('dashboard paciente: fallo de perfil no usa el nombre local como identidad verificada', async () => {
             await patientDashboard({profileStatus:503});
             await until(() => dashboardState('error'));
-            assert.equal(await evaluate(`document.querySelector('#nombreUsuarioPanel').textContent`), 'Usuario');
+            assert.equal(await evaluate(`document.querySelector('#nombreUsuarioTop').textContent`), 'Usuario');
             assert.equal(await evaluate(`document.querySelector('#totalPedidos').textContent`), '5');
         });
         await t.test('dashboard paciente: descarta respuestas pendientes al cambiar de paciente', async () => {
@@ -1514,7 +1528,7 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
             await until(() => dashboardState('loaded'));
             await delay(900);
             assert.equal(await evaluate(`document.querySelector('#totalPedidos').textContent`), '8');
-            assert.equal(await evaluate(`document.querySelector('#nombreUsuarioPanel').textContent`), 'Beatriz');
+            assert.equal(await evaluate(`document.querySelector('#nombreUsuarioTop').textContent`), 'Beatriz');
         });
         await t.test('dashboard paciente: sesion expirada borra datos y vuelve al login', async () => {
             await patientDashboard({statsStatus:401,delay:100});

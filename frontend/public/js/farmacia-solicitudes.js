@@ -1,19 +1,22 @@
 import { apiFetch } from './api.js';
-import {descargarProtegido} from './farmacia-descargas.js';
+import {accionesComprobante,descargarProtegido} from './farmacia-descargas.js';
+import {estadoSolicitudFormula} from './pedido-temporal.js';
 
 const labels = { PENDIENTE: 'Pendiente', APROBADA: 'Confirmada', PREPARANDO: 'En preparación', LISTA: 'Lista para entrega', ENTREGADA: 'Entregada', CANCELADA: 'Cancelada' };
 const actions = { PREPARANDO: 'Iniciar preparación', LISTA: 'Marcar lista', ENTREGADA: 'Confirmar entrega' };
 const blockedActions = { APROBADA: 'Iniciar preparación', PREPARANDO: 'Marcar lista', LISTA: 'Confirmar entrega' };
+const statusLabel = order => order.solo_formula || order.estado_dispensacion
+    ? estadoSolicitudFormula(order.estado_dispensacion)
+    : labels[order.estado];
 const nombrePaciente = usuario => [usuario?.nombre, usuario?.apellido].filter(Boolean).join(' ').trim() || 'Nombre no disponible';
 const documentoPaciente = usuario => [usuario?.tipo_documento, usuario?.cedula].filter(Boolean).join(' ') || 'Documento no disponible';
 const reasons = {
-    PAGO_REAL_NO_APROBADO: 'Sin pago real aprobado. Un pago simulado no autoriza la operación.',
     VALIDACION_FARMACEUTICA_PENDIENTE: 'Requiere validación farmacéutica autorizada; la operación permanece bloqueada.',
-    REQUISITO_FORMULA_DESCONOCIDO: 'Hay medicamentos con requisito de fórmula sin determinar; operación bloqueada.',
     SIN_MEDICAMENTOS: 'La solicitud no tiene medicamentos.',
     MEDICAMENTO_NO_DISPONIBLE: 'Un medicamento no está disponible en el catálogo. Se requiere revisión antes de preparar la solicitud.',
-    PAGO_REAL_INSUFICIENTE: 'El pago real aprobado no cubre el total de la solicitud.',
-    CANTIDADES_INVALIDAS: 'Las cantidades requieren revisión antes de continuar.'
+    CANTIDADES_INVALIDAS: 'Las cantidades requieren revisión antes de continuar.',
+    STOCK_PROPIO_NO_ACREDITADO: 'Activa y acredita las existencias propias de la farmacia.',
+    FORMULA_NO_DISPONIBLE: 'La fórmula médica debe estar disponible.'
 };
 
 export function initFarmaciaSolicitudes({ root = document, request = apiFetch, initialContext = {}, onContextChange = () => {} } = {}) {
@@ -21,25 +24,38 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
     const target = get('farmaciaOrders'), status = get('farmaciaOrdersStatus');
     const detail = get('farmaciaSolicitudDetalle'), content = get('farmaciaSolicitudDetalleContent');
     const confirm = get('farmaciaSolicitudConfirmacion');
+    const formulaViewer = get('farmaciaFormulaViewer');
+    const formulaFrame = get('farmaciaFormulaFrame');
+    const authorizationFrame = get('farmaciaAuthorizationFrame');
+    const viewerUrls = new Map();
     let page = initialContext.page || 1, pages = 0, sequence = 0, detailSequence = 0, busy = false, stale = true, writing = false, selected = null, detailId = null;
+    const previewUrls=new Map();
+    const itemDrafts = new Map();
+    function clearPreview() {
+        for(const url of previewUrls.values())URL.revokeObjectURL(url);
+        previewUrls.clear();
+    }
+    detail.addEventListener('close',clearPreview);
     const search = get('documentoSolicitudFarmacia');
     let documento = '';
     const operation=get('farmaciaApp')?.dataset.solicitudes==='true',keys=new Map();
     const node = (tag, text, className) => { const el = root.createElement(tag); el.textContent = text; if (className) el.className = className; return el; };
     const say = (text, error = false) => { status.textContent = text; status.setAttribute('role', error ? 'alert' : 'status'); };
-    function appendFormulas(container, order, heading = true) {
-        if (heading) container.append(node('h4', 'Fórmula médica'));
-        if (!order.formulas?.length) {
+    function appendFormulas(container, order, heading = true, authorization = false) {
+        if (heading) container.append(node('h4', authorization?'Autorización IPS':'Fórmula médica'));
+        const documents=authorization?(order.autorizacion_nombre?[{nombre:order.autorizacion_nombre,tipo_mime:'application/pdf',permite_descarga:true}]:[]):order.formulas;
+        if (!documents?.length) {
+            if(authorization){container.append(node('p','Autorización IPS pendiente.'));return;}
             container.append(node('p', 'Fórmula no disponible'));
             if (order.motivoFormula) container.append(node('p', order.motivoFormula));
             return;
         }
-        for (const formula of order.formulas) {
+        for (const formula of documents) {
             const group = node('div', '', 'farmacia-formula-actions');
             const feedback = node('p', '');
             feedback.setAttribute('role', 'status');
             group.append(node('p', formula.nombre));
-            const path = `/api/farmacia/pedidos/${order.id}/formulas/${formula.id}`;
+            const path = authorization?`/api/dispensacion/solicitudes/${order.id}/documentos?tipo=autorizacion`:`/api/farmacia/pedidos/${order.id}/formulas/${formula.id}`;
             const addButton = (label, descargar) => {
                 const button = node('button', label);
                 button.type = 'button';
@@ -47,7 +63,19 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
                     button.disabled = true;
                     feedback.textContent = '';
                     try {
-                        await descargarProtegido(descargar ? path + '?descarga=1' : path, formula.nombre, { mostrar: !descargar });
+                        if(heading&&order.solo_formula&&!descargar&&formula.tipo_mime==='application/pdf'){
+                            const blob=await request(path,{},'blob');
+                            if(!group.isConnected||!detail.open)return;
+                            if(blob.type!=='application/pdf'||!blob.size)throw new Error('El archivo recibido no es un PDF válido.');
+                            group.querySelector('iframe')?.remove();
+                            if(previewUrls.has(group))URL.revokeObjectURL(previewUrls.get(group));
+                            const previewUrl=URL.createObjectURL(blob);
+                            previewUrls.set(group,previewUrl);
+                            const viewer=node('iframe','');
+                            viewer.title=authorization?'Vista previa de la autorización IPS':'Vista previa de la fórmula médica';
+                            viewer.width='100%'; viewer.height='380'; viewer.src=previewUrl;
+                            group.append(viewer);
+                        }else await descargarProtegido(descargar ? path + (authorization?'&':'?')+'descarga=1' : path, formula.nombre, { mostrar: !descargar });
                     } catch (error) {
                         feedback.textContent = error.message;
                     } finally {
@@ -56,26 +84,166 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
                 });
                 group.append(button);
             };
-            addButton('Ver fórmula', false);
-            if (formula.permite_descarga) addButton(formula.tipo_mime === 'application/pdf' ? 'Descargar PDF' : 'Descargar fórmula', true);
+            addButton(authorization?'Ver autorización':'Ver fórmula médica', false);
+            if (formula.permite_descarga) addButton(authorization ? 'Descargar autorización' : 'Descargar fórmula médica', true);
             group.append(feedback);
             container.append(group);
         }
     }
+    get('farmaciaFormulaCerrar').addEventListener('click', () => formulaViewer.close());
+    function clearViewer() {
+        for (const [frame, url] of viewerUrls) {
+            frame.removeAttribute('src');
+            URL.revokeObjectURL(url);
+        }
+        viewerUrls.clear();
+    }
+    formulaViewer.addEventListener('close', clearViewer);
+
+    function showDocuments(title, documents) {
+        clearViewer();
+        get('farmaciaFormulaViewerTitle').textContent = title;
+        formulaFrame.hidden = false;
+        authorizationFrame.hidden = documents.length === 1;
+        for (const [{ blob, label }, frame] of documents.map((document, index) =>
+            [document, index ? authorizationFrame : formulaFrame])) {
+            const url = URL.createObjectURL(blob);
+            viewerUrls.set(frame, url);
+            frame.title = label;
+            frame.src = url;
+        }
+        if (!formulaViewer.open) formulaViewer.showModal();
+    }
+
+    async function fetchDocument(document, download = false) {
+        const suffix = document.authorization ? '&descarga=1' : '?descarga=1';
+        const blob = await request(document.path + (download ? suffix : ''), {}, 'blob');
+        const supported = document.authorization ? ['application/pdf'] : ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+        if (!blob.size || !supported.includes(blob.type)) {
+            throw Object.assign(new Error('Documento no disponible'), { status: 404 });
+        }
+        return blob;
+    }
+
+    function appendFormulaCards(container, order) {
+        const formulas = (order.formulas || []).map(formula => ({
+            ...formula, label: 'Fórmula médica', path: `/api/farmacia/pedidos/${order.id}/formulas/${formula.id}`
+        }));
+        const authorization = order.autorizacion_nombre && {
+            nombre: order.autorizacion_nombre, tipo_mime: 'application/pdf', permite_descarga: true,
+            label: 'Autorización IPS', authorization: true,
+            path: `/api/dispensacion/solicitudes/${order.id}/documentos?tipo=autorizacion`
+        };
+        const documents = formulas.length ? [...formulas] : [{ label: 'Fórmula médica' }];
+        if (authorization) documents.push(authorization);
+        container.classList.add('farmacia-request-documents');
+        const disableDocument = new Map();
+
+        for (const document of documents) {
+            const card = node('article', '', 'farmacia-formula-card');
+            card.setAttribute('aria-label', document.label);
+            const heading = node('div', '', 'farmacia-formula-heading');
+            const icon = node('i', '', `fa-solid ${document.tipo_mime && document.tipo_mime !== 'application/pdf' ? 'fa-file-image' : 'fa-file-pdf'}`);
+            icon.setAttribute('aria-hidden', 'true');
+            const names = node('div', '');
+            names.append(node('small', document.label));
+            if (document.nombre) names.append(node('strong', document.nombre));
+            heading.append(icon, names);
+            const actions = node('div', '', 'farmacia-formula-buttons');
+            const view = node('button', document.authorization ? 'Ver autorización' : 'Ver fórmula');
+            const download = node('button', !document.tipo_mime || document.tipo_mime === 'application/pdf' ? 'Descargar PDF' : 'Descargar fórmula');
+            const feedback = node('p', '', 'farmacia-formula-status');
+            feedback.setAttribute('role', 'status');
+            const compare = authorization && !document.authorization && document.path
+                ? node('button', 'Comparar documentos') : null;
+            function markUnavailable() {
+                for (const button of [view, download, compare].filter(Boolean)) {
+                    button.disabled = true;
+                    button.setAttribute('data-formula-disabled', '');
+                }
+                feedback.textContent = 'Documento no disponible';
+            }
+            disableDocument.set(document, markUnavailable);
+            actions.append(view, download);
+            if (compare) actions.append(compare);
+            for (const button of actions.children) button.type = 'button';
+            card.append(heading, actions, feedback);
+            container.append(card);
+            if (!document.path) {
+                markUnavailable();
+                continue;
+            }
+            download.toggleAttribute('data-formula-disabled', !document.permite_descarga);
+
+            function bind(button, action) {
+                button.addEventListener('click', async () => {
+                    button.setAttribute('data-formula-loading', '');
+                    button.disabled = true;
+                    feedback.textContent = '';
+                    try { await action(); }
+                    catch (error) { feedback.textContent = error.message; }
+                    finally {
+                        button.removeAttribute('data-formula-loading');
+                        controls();
+                    }
+                });
+            }
+            async function read(item, download = false) {
+                try { return await fetchDocument(item, download); }
+                catch (error) {
+                    if (error.status === 404) {
+                        disableDocument.get(item)?.();
+                        if (compare) compare.setAttribute('data-formula-disabled', '');
+                        throw new Error('Documento no disponible');
+                    }
+                    throw error;
+                }
+            }
+            bind(view, async () => {
+                const blob = await read(document);
+                if (card.isConnected) showDocuments(document.nombre, [{ blob, label: document.label }]);
+            });
+            bind(download, async () => {
+                const blob = await read(document, true);
+                if (!card.isConnected) return;
+                const url = URL.createObjectURL(blob);
+                const link = node('a', '');
+                link.href = url;
+                link.download = document.nombre;
+                card.append(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+            });
+            if (compare) bind(compare, async () => {
+                const [formula, pdf] = await Promise.all([read(document), read(authorization)]);
+                if (card.isConnected) showDocuments('Comparar fórmula y autorización IPS', [
+                    { blob: formula, label: 'Fórmula médica' }, { blob: pdf, label: 'Autorización IPS' }
+                ]);
+            });
+        }
+        if (!authorization && order.solo_formula) {
+            container.append(node('p', 'Pendiente de autorización IPS', 'farmacia-formula-status'));
+        }
+    }
+
     const date = value => value ? new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' }).format(new Date(value)) : 'Fecha no registrada';
     function controls() {
         get('ordersPrevious').disabled = busy || writing || page <= 1;
         get('ordersNext').disabled = busy || writing || page >= pages;
         for (const id of ['farmaciaOrdersRefresh', 'farmaciaOrdersClear', 'documentoSolicitudFarmacia']) get(id).disabled = writing;
-        for (const button of target.querySelectorAll('button')) button.disabled = busy || stale || writing;
+        for (const button of target.querySelectorAll('button')) button.disabled = busy || stale || writing ||
+            button.hasAttribute('data-formula-disabled') || button.hasAttribute('data-formula-loading');
         get('farmaciaSolicitudConfirmar').disabled = writing;
         get('farmaciaSolicitudCancelar').disabled = writing;
-        for (const button of content.querySelectorAll('button')) button.disabled = busy || stale || writing;
+        for (const button of content.querySelectorAll('button')) button.disabled = busy || stale || writing || button.hasAttribute('data-awaiting-authorization');
     }
     function appendOperation(container, order) {
+        if(order.solo_formula||order.estado_dispensacion)return;
         const { siguienteEstado: next, bloqueos } = order.operacion;
-        if (!next && bloqueos.length && blockedActions[order.estado]) {
-            const button = node('button', blockedActions[order.estado]);
+        const blockedAction = order.solo_formula && order.estado === 'PENDIENTE' ? 'Iniciar preparación' : blockedActions[order.estado];
+        if (!next && bloqueos.length && blockedAction) {
+            const button = node('button', blockedAction);
             button.type = 'button';
             const feedback = node('div', '', 'farmacia-order-blocked');
             feedback.setAttribute('role', 'alert');
@@ -95,26 +263,162 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
                 if (busy || stale || writing) return;
                 selected = order;
                 if(get('farmaciaSolicitudRecepcion')){get('farmaciaSolicitudRecepcion').value='';get('farmaciaSolicitudRecepcion').disabled=!order.version||next!=='ENTREGADA';get('farmaciaSolicitudObservaciones').value='';get('farmaciaSolicitudObservaciones').disabled=!order.version;}
-                get('farmaciaSolicitudConfirmacionText').textContent = `Solicitud #${order.id}: ${labels[order.estado]} → ${labels[next]}.`;
+                get('farmaciaSolicitudConfirmacionText').textContent = `Solicitud #${order.id}: ${statusLabel(order)} → ${statusLabel({...order,estado:next})}.`;
                 if (!confirm.open) confirm.showModal();
                 controls();
             });
             container.append(button);
         } else if (order.estado === 'ENTREGADA') container.append(node('p', 'Solicitud entregada. Sin transiciones disponibles.'));
     }
-    async function openDetail(id) {
+    function appendFormulaItems(container, order) {
+        if ((!order.solo_formula && order.estado_dispensacion !== 'DOCUMENTADA') ||
+            !['PENDIENTE','APROBADA'].includes(order.estado) ||
+            ![null, 'DOCUMENTADA'].includes(order.estado_dispensacion) || !order.formulas.length) return;
+        const authorized = order.estado_dispensacion === 'DOCUMENTADA' && order.autorizacion_nombre && !order.autorizacion_vencida;
+        const editor = node('form', '');
+        const lookup = node('input', ''); lookup.type = 'search'; lookup.maxLength = 150; lookup.setAttribute('aria-label', 'Buscar en existencias propias');
+        const find = node('button', 'Buscar'); find.type = 'submit';
+        const results = node('div', '');
+        const list = node('ul', '');
+        const feedback = node('p', ''); feedback.setAttribute('role', 'status');
+        const save = node('button', 'Guardar medicamentos'); save.type = 'button';
+        save.toggleAttribute('data-awaiting-authorization', !authorized);
+        save.disabled = !authorized;
+        const verified=node('input',''); verified.type='checkbox';
+        const verification=node('label',' Confirmo que el PDF corresponde al paciente y a esta solicitud.');
+        verification.prepend(verified);
+        const chosen = itemDrafts.get(order.id) ||
+            new Map(order.detalles.map(item => [item.medicamento.id, {nombre:item.medicamento.nombre,cantidad:item.cantidad}]));
+        const keepDraft = () => itemDrafts.set(order.id, chosen);
+        function render() {
+            list.replaceChildren();
+            for (const [id, item] of chosen) {
+                const line = node('li', '');
+                const label = node('label', item.nombre + ' ');
+                const quantity = node('input', ''); quantity.type = 'number'; quantity.min = '1'; quantity.max = '99'; quantity.value = item.cantidad;
+                quantity.addEventListener('input', () => { item.cantidad = quantity.valueAsNumber; keepDraft(); });
+                label.append(quantity);
+                const remove = node('button', 'Quitar'); remove.type = 'button';
+                remove.addEventListener('click', () => { chosen.delete(id); keepDraft(); render(); });
+                line.append(label, remove); list.append(line);
+            }
+        }
+        editor.addEventListener('submit', async event => {
+            event.preventDefault(); find.disabled = true; feedback.textContent = '';
+            try {
+                const query = new URLSearchParams({buscar:lookup.value,disponibilidad:'disponibles',tamano:'50'});
+                const {medicamentos} = await request('/api/farmacia/existencias?' + query);
+                results.replaceChildren();
+                if (!medicamentos.length) results.append(node('p', 'Sin existencias que coincidan con la búsqueda.'));
+                for (const med of medicamentos) {
+                    const add = node('button', `${med.nombre} · ${med.stock} disponibles`); add.type = 'button';
+                    add.addEventListener('click', () => {
+                        if (!chosen.has(med.id)) chosen.set(med.id, {nombre:med.nombre,cantidad:1});
+                        keepDraft();
+                        render();
+                    });
+                    results.append(add);
+                }
+            } catch(error) { feedback.textContent = error.message; }
+            finally { find.disabled = false; }
+        });
+        save.addEventListener('click', async () => {
+            if (!authorized || writing || stale) return;
+            if(!verified.checked){feedback.textContent='Comprueba primero que la autorización corresponda a la solicitud.';return;}
+            const items = [...chosen].map(([medicamentoId,{cantidad}]) => ({medicamentoId,cantidad}));
+            if (!items.length || items.length > 50 || items.some(({cantidad})=>!Number.isInteger(cantidad)||cantidad<1||cantidad>99)) {
+                feedback.textContent = 'Selecciona de 1 a 50 medicamentos y cantidades entre 1 y 99.'; return;
+            }
+            writing = true; controls();
+            try {
+                await request(`/api/farmacia/pedidos/${order.id}/estado`, {
+                    method:'PATCH',body:JSON.stringify({items,version:order.version,autorizacionConfirmada:true})
+                });
+                itemDrafts.delete(order.id);
+                await openDetail(order.id);
+                await load();
+                say('Medicamentos guardados en la solicitud.');
+            } catch(error) { feedback.textContent = error.message; }
+            finally { writing = false; controls(); }
+        });
+        render();
+        editor.append(node('h4','Medicamentos según la fórmula'),lookup,find,results,list);
+        if (authorized) editor.append(verification);
+        else editor.append(node('p', 'Puedes seleccionar medicamentos y cantidades. Para guardarlos se requiere la autorización IPS vigente.'));
+        editor.append(save,feedback);
+        container.append(editor);
+    }
+    function appendDispatch(container, order) {
+        const state=order.estado_dispensacion;
+        if(!state)return;
+        if(order.autorizacion_vencida&&!['CANCELADA','RECHAZADA','ENTREGADA'].includes(state)){
+            container.append(node('p','La autorización IPS está vencida.'));
+            return;
+        }
+        if(state==='DOCUMENTADA'){
+            if(order.detalles.length)container.append(node('p','Medicamentos guardados. Pendiente de validación clínica por la IPS.'));
+            return;
+        }
+        if(state==='EN_REPARTO'){
+            const manage=node('a','Gestionar envío');
+            manage.href=`/pages/dispensacion.html?solicitud=${order.id}`;
+            container.append(manage);
+            return;
+        }
+        const prepare=['ASIGNADA','PARCIAL'].includes(state);
+        if(!prepare&&(state!=='PREPARADA'||(!order.autorizacion_nombre&&order.tipo_entrega!=='DOMICILIO')))return;
+        const form=node('form','');
+        const feedback=node('p',''); feedback.setAttribute('role','status');
+        const submit=node('button',prepare?'Preparar pedido':'Asignar domiciliario y enviar'); submit.type='submit';
+        const courier=node('input',''); courier.type='number'; courier.min='1'; courier.max='2147483647'; courier.required=true;
+        const address=node('input',''); address.maxLength=255; address.value=order.direccion||''; address.required=true;
+        if(!prepare){
+            const who=node('label','ID del domiciliario habilitado '); who.append(courier);
+            const where=node('label','Dirección confirmada con el paciente '); where.append(address);
+            form.append(who);
+            if(order.autorizacion_nombre)form.append(where);
+        }
+        let attempt;
+        form.addEventListener('submit',async event=>{
+            event.preventDefault();
+            if(writing||stale)return;
+            const action=prepare?'PREPARAR':'ASIGNAR_VISITA';
+            const body=JSON.stringify(prepare?{cantidades:order.saldo_etapa}:{
+                domiciliario_id:courier.valueAsNumber,
+                ...(order.autorizacion_nombre&&{direccion:address.value.trim()})
+            });
+            if(attempt?.body!==body)attempt={body,key:crypto.randomUUID()};
+            writing=true;controls();
+            try{
+                await request(`/api/dispensacion/solicitudes/${order.id}/etapas/${action}`,{
+                    method:'POST',headers:{'Idempotency-Key':attempt.key},body
+                });
+                await openDetail(order.id);
+                await load();
+            }catch(error){feedback.textContent=error.message;}
+            finally{writing=false;controls();}
+        });
+        form.append(submit,feedback);
+        container.append(form);
+    }
+    const detailVersion = pedido => JSON.stringify([
+        pedido.version,pedido.estado,pedido.estado_dispensacion,pedido.autorizacion_nombre
+    ]);
+    async function openDetail(id, prefetched) {
+        clearPreview();
         detailId = id;
         const current = ++detailSequence;
         content.replaceChildren(node('p', 'Cargando detalle…')); content.setAttribute('aria-busy', 'true');
         if (!detail.open) detail.showModal();
         try {
-            const { pedido } = await request(`/api/farmacia/pedidos/${id}`);
+            const { pedido } = prefetched ? {pedido:prefetched} : await request(`/api/farmacia/pedidos/${id}`);
             if (current !== detailSequence || !detail.open) return;
+            detail.dataset.version = detailVersion(pedido);
             content.replaceChildren();
-            content.append(node('h3', `Solicitud #${pedido.id} · ${labels[pedido.estado]}`), node('p', date(pedido.fecha)));
-            content.append(node('p', `Modalidad: ${pedido.tipo_entrega === 'DOMICILIO' ? 'Domicilio' : 'Recoger en farmacia'}`));
+            content.append(node('h3', `Solicitud #${pedido.id} · ${statusLabel(pedido)}`), node('p', date(pedido.fecha)));
+            content.append(node('p', `Modalidad: ${pedido.solo_formula || pedido.tipo_entrega === 'DOMICILIO' ? 'Domicilio' : 'Recoger en farmacia'}`));
             content.append(node('p', `Paciente: ${nombrePaciente(pedido.usuario)}`), node('p', documentoPaciente(pedido.usuario)));
-            if(pedido.eps)content.append(node('p',`EPS: ${pedido.eps}`));
+            if(pedido.eps)content.append(node('p',`IPS: ${pedido.eps}`));
             if(pedido.observaciones)content.append(node('p',`Observaciones: ${pedido.observaciones}`));
             if(pedido.updated_at)content.append(node('p',`Última actualización: ${date(pedido.updated_at)}`));
             if (pedido.tipo_entrega === 'DOMICILIO') content.append(node('p', `Dirección de entrega: ${pedido.direccion || 'No registrada'}`));
@@ -138,14 +442,40 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
             table.append(body); const wrap = node('div', '', 'farmacia-table'); wrap.append(table); content.append(wrap);
             appendOperation(content, pedido);
             appendFormulas(content, pedido);
+            if(pedido.solo_formula||pedido.autorizacion_nombre)appendFormulas(content,pedido,true,true);
+            appendFormulaItems(content, pedido);
+            appendDispatch(content,pedido);
+            if(pedido.estado_dispensacion||pedido.version)void appendComprobantes(content,pedido.id);
             if(pedido.historial){content.append(node('h3','Historial de cambios'));for(const event of pedido.historial)content.append(node('p',`${date(event.created_at)} · ${event.responsable} · ${event.estado_anterior} → ${event.estado}${event.observaciones?' · '+event.observaciones:''}`));if(!pedido.historial.length)content.append(node('p','Sin cambios registrados por Farmacia.'));}
         } catch (error) {
             if (current === detailSequence && detail.open) { const alert = node('p', error.message || 'No se pudo cargar el detalle.'); alert.setAttribute('role', 'alert'); content.replaceChildren(alert); }
         } finally { if (current === detailSequence) content.setAttribute('aria-busy', 'false'); }
     }
-    async function load() {
+    async function appendComprobantes(container,id) {
+        const section=node('section','');
+        const status=node('p','Consultando entregas…');
+        status.setAttribute('role','status');
+        section.append(node('h3','Comprobantes de entrega'),status);
+        container.append(section);
+        try{
+            const {datos}=await request(`/api/dispensacion/solicitudes/${id}/adjuntos?tipo=comprobante`);
+            if(!section.isConnected)return;
+            status.textContent=datos.length?'':'Todavía no hay entregas con comprobante.';
+            for(const receipt of datos){
+                section.append(node('h4',receipt.nombre),node('p',`Entregado por ${receipt.domiciliario} · ${date(receipt.fecha)}`),
+                    accionesComprobante(root,receipt));
+            }
+        }catch(error){if(section.isConnected)status.textContent=error.status===404?'No hay comprobantes disponibles.':error.message;}
+    }
+    async function load({ background = false } = {}) {
         const current = ++sequence;
-        busy = true; stale = true; controls(); target.setAttribute('aria-busy', 'true'); say('Cargando solicitudes…');
+        busy = true;
+        if (!background) {
+            stale = true;
+            target.setAttribute('aria-busy', 'true');
+            say('Cargando solicitudes…');
+        }
+        controls();
         try {
             const query = new URLSearchParams({ pagina: String(page), estado: 'todas' });
             if (documento) query.set('documento', documento);
@@ -178,8 +508,9 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
                         return section;
                     });
                     const [summary, patient, items, formulas, buttons] = sections;
-                    summary.append(node('h3', `Solicitud #${order.id} · ${labels[order.estado]}`), node('p', date(order.fecha)));
-                    patient.append(node('p', nombrePaciente(order.usuario)), node('p', documentoPaciente(order.usuario)));
+                    summary.append(node('h3', `Solicitud #${order.id} · ${statusLabel(order)}`), node('p', date(order.fecha)));
+                    patient.className = 'farmacia-request-patient';
+                    patient.append(node('strong', nombrePaciente(order.usuario)), node('p', documentoPaciente(order.usuario), 'farmacia-patient-document'));
                     if (order.eps) patient.append(node('p', order.eps));
                     if (order.detalles.length) {
                         const medications = node('ul', '');
@@ -190,7 +521,7 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
                     } else {
                         items.append(node('p', 'Sin medicamentos registrados.'));
                     }
-                    appendFormulas(formulas, order, false);
+                    appendFormulaCards(formulas, order);
                     buttons.className = 'farmacia-order-actions';
                     appendOperation(buttons, order);
                     const more = node('button', 'Ver detalle');
@@ -205,7 +536,7 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
             }
             for (const el of root.querySelectorAll('[data-order-count]')) el.textContent = String(result.resumen[el.dataset.orderCount]);
             for (const card of root.querySelectorAll('[data-order-status]')) {
-                const key = { APROBADA: 'pendientes', PREPARANDO: 'preparando', LISTA: 'listas' }[card.dataset.orderStatus];
+                const key = { PENDIENTE:'pendientes', APROBADA: 'pendientes', PREPARANDO: 'preparando', LISTA: 'listas' }[card.dataset.orderStatus];
                 card.querySelector('[data-count]').textContent = String(result.resumen[key]);
                 card.querySelector('[data-count-message]').textContent = 'Total en todas las páginas';
                 card.setAttribute('aria-busy', 'false');
@@ -218,8 +549,9 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
             stale = false;
             return true;
         } catch (error) {
-            if (current === sequence) {
+            if (current === sequence && (!background || error.status === 403 || error.status === 404)) {
                 pages = 0;
+                stale = true;
                 target.replaceChildren();
                 detailSequence++; detailId = null; content.replaceChildren();
                 if (detail.open) detail.close();
@@ -279,10 +611,41 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
             say(error.message || 'No se pudo actualizar la solicitud.', true);
         } finally { writing = false; controls(); }
     });
-    get('refreshFarmacia').addEventListener('click', () => { if (!writing) void load(); });
-    if (operation) root.addEventListener('farmacia:solicitudes-actualizadas', () => {
-        if (!busy && !writing && !detail.open && !confirm.open) void load();
+    let checkingDetail=false;
+    async function refreshDetail() {
+        if(!detail.open||!detailId||writing||checkingDetail)return;
+        checkingDetail=true;
+        const id=detailId, current=detailSequence;
+        try{
+            const {pedido}=await request(`/api/farmacia/pedidos/${id}`);
+            if(!writing&&detail.open&&current===detailSequence&&detailVersion(pedido)!==detail.dataset.version)
+                await openDetail(id,pedido);
+        }catch(error){
+            if(current===detailSequence&&detail.open&&[403,404].includes(error.status)){
+                clearPreview();
+                content.replaceChildren(node('p',error.message));
+            }
+        }finally{checkingDetail=false;}
+    }
+    get('refreshFarmacia').addEventListener('click', () => {
+        if(!writing)void load().then(loaded=>{if(loaded)void refreshDetail();});
     });
+    if (operation) root.addEventListener('farmacia:solicitudes-actualizadas', () => {
+        if(!busy&&!writing&&!confirm.open&&!formulaViewer.open&&!target.querySelector('[data-formula-loading]')){
+            if(detail.open)void refreshDetail();
+            else void load();
+        }
+    });
+    if (operation) {
+        const refresh = () => {
+            if (root.hidden || busy || writing || confirm.open || formulaViewer.open ||
+                target.querySelector('[data-formula-loading]')) return;
+            if (detail.open) void refreshDetail();
+            else void load({ background: true });
+        };
+        window.setInterval(refresh, 15000);
+        root.addEventListener('visibilitychange', refresh);
+    }
     void load().then(loaded => {
         if (loaded && initialContext.id) return openDetail(initialContext.id);
     });

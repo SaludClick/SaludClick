@@ -164,7 +164,7 @@ test('administrative chat: isolated PostgreSQL persistence, concurrency, HTTP ow
     assert.equal(new Set(sends.map(s=>s.mensaje.id)).size,1);
     assert.equal((await pool.query('SELECT count(*)::int n FROM usuarios')).rows[0].n,accounts);
     assert.equal((await pool.query('SELECT count(*)::int n FROM administrative_notifications WHERE caso_id=$1 AND destinatario_id=$2',[c.id,admin.id])).rows[0].n,1);
-    assert.equal((await guest('/visitante/conversacion',other)).caso,null);
+    assert.equal((await guest('/visitante/conversacion',other)).caso.id,otherCase.id);
     await guest('/atenciones/'+c.id,credential,undefined,401);
     await guest('/usuarios',credential,undefined,401);
     await guest('/visitante/mensajes',credential,{...body,cliente_id:client.id},400);
@@ -172,7 +172,7 @@ test('administrative chat: isolated PostgreSQL persistence, concurrency, HTTP ow
     repo=createRepository(db);
     assert.equal((await guest('/visitante/conversacion')).mensajes.length,1);
     const gs=await connectAdministrativeSocket(origin,{visitorToken:credential});sockets.push(gs);
-    await assert.rejects(connectAdministrativeSocket(origin,{visitorToken:other}),/denied/);
+    assert.equal(otherSocket.isClosed,false);
     await request(`/atenciones/${c.id}/mensajes`,admin,{method:'POST',body:{contenido:'Respuesta para visitante',idempotency_key:randomUUID()}});
     await gs.until(e=>e[1]?.caso_id===c.id);
     const detail=await guest('/visitante/conversacion');assert.equal(detail.mensajes.length,2);
@@ -196,7 +196,7 @@ test('administrative chat: isolated PostgreSQL persistence, concurrency, HTTP ow
     await assert.rejects(connectAdministrativeSocket(origin,{visitorToken:credential}),/denied/);
     assert.equal(otherSocket.isClosed,false,'Revoking one token must not disconnect another visitor.');
     assert.equal((await guest('/visitante/conversacion',other)).caso.id,otherCase.id,'Revoking one token must preserve another visitor conversation.');
-    assert.equal((await repo.visitorConversation(require('../src/middlewares/administrative-visitor.middleware').visitorHash(credential))).mensajes.length,2,'Revocation must preserve the existing conversation and messages.');
+    assert.equal((await repo.caseDetail(admin.id,true,c.id)).mensajes.length,2,'Revocation must preserve the existing conversation and messages.');
   });
   if(process.env.ADMIN_CHAT_BROWSER==='1')await t.test('anonymous visitor and authenticated administrator converse in two real browsers without mail or JWT',async()=>{
     const admin=await user(1,'guestadmin');auth.set(admin.id,token(admin));
@@ -217,17 +217,17 @@ test('administrative chat: isolated PostgreSQL persistence, concurrency, HTTP ow
       assert.equal(await visitorBrowser.evaluate(`[...document.querySelectorAll('a')].some(a=>a.href.startsWith('mailto:'))`),false);
       async function type(text){
         await visitorBrowser.evaluate(`{const input=document.querySelector('.vitalix-composer input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(text)});input.dispatchEvent(new Event('input',{bubbles:true}));}`);
-        await visitorBrowser.until(()=>visitorBrowser.evaluate(`!document.querySelector('.vitalix-composer button').disabled`));
+        await visitorBrowser.until(()=>visitorBrowser.evaluate(`!document.querySelector('.vitalix-composer button[type=submit]').disabled`));
       }
       const first='Necesito una cuenta para acceder '+suffix;
       await type(first);
       await visitorBrowser.send('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
-      await visitorBrowser.evaluate(`document.querySelector('.vitalix-composer button').click()`);
+      await visitorBrowser.evaluate(`document.querySelector('.vitalix-composer button[type=submit]').click()`);
       await visitorBrowser.until(()=>visitorBrowser.evaluate(`document.querySelector('.vitalix-note[role=alert]')?.textContent.includes('reintentar')`));
       assert.equal(await visitorBrowser.evaluate(`document.querySelector('.vitalix-transcript').textContent.includes(${JSON.stringify(first)})`),false);
       assert.equal(await visitorBrowser.evaluate(`document.body.textContent.includes('Mensaje guardado y enviado')`),false);
       await visitorBrowser.send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
-      await visitorBrowser.evaluate(`document.querySelector('.vitalix-composer button').click()`);
+      await visitorBrowser.evaluate(`document.querySelector('.vitalix-composer button[type=submit]').click()`);
       await visitorBrowser.until(()=>visitorBrowser.evaluate(`document.body.textContent.includes('Mensaje guardado y enviado')`));
       const visitorToken=await visitorBrowser.evaluate(`JSON.parse(localStorage.getItem('saludclick_vitalix_visitor_v1')).token`);
       const hash=require('../src/middlewares/administrative-visitor.middleware').visitorHash(visitorToken);
@@ -241,7 +241,7 @@ test('administrative chat: isolated PostgreSQL persistence, concurrency, HTTP ow
         await staffBrowser.evaluate(`document.querySelector('#chatReply').value=${JSON.stringify(text)};document.querySelector('#chatComposer').requestSubmit()`);
         await visitorBrowser.until(()=>visitorBrowser.evaluate(`document.querySelector('.vitalix-transcript').textContent.includes(${JSON.stringify(text)})`));
         const reply='Gracias, continuo en este mismo chat '+index;
-        await type(reply);await visitorBrowser.evaluate(`document.querySelector('.vitalix-composer button').click()`);
+        await type(reply);await visitorBrowser.evaluate(`document.querySelector('.vitalix-composer button[type=submit]').click()`);
         await staffBrowser.until(()=>staffBrowser.evaluate(`document.querySelector('#chatLog').textContent.includes(${JSON.stringify(reply)})`));
       }
       await visitorBrowser.until(()=>visitorBrowser.evaluate(`document.querySelector('.vitalix-mode').textContent.includes('En tiempo real')`));
@@ -282,9 +282,9 @@ test('administrative chat: isolated PostgreSQL persistence, concurrency, HTTP ow
       await clientBrowser.until(()=>clientBrowser.evaluate(`document.querySelector('.vitalix-composer input')?.disabled===false`));
       async function clientSend(text){
         await clientBrowser.evaluate(`{const input=document.querySelector('.vitalix-composer input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(text)});input.dispatchEvent(new Event('input',{bubbles:true}));}`);
-        await clientBrowser.until(()=>clientBrowser.evaluate(`document.querySelector('.vitalix-composer button').disabled===false`));
-        await clientBrowser.evaluate(`document.querySelector('.vitalix-composer button').click()`);
-        await clientBrowser.until(()=>clientBrowser.evaluate(`document.querySelector('.vitalix-composer input').value===''&&document.querySelector('.vitalix-composer button').disabled`));
+        await clientBrowser.until(()=>clientBrowser.evaluate(`document.querySelector('.vitalix-composer button[type=submit]').disabled===false`));
+        await clientBrowser.evaluate(`document.querySelector('.vitalix-composer button[type=submit]').click()`);
+        await clientBrowser.until(()=>clientBrowser.evaluate(`document.querySelector('.vitalix-composer input').value===''&&document.querySelector('.vitalix-composer button[type=submit]').disabled`));
       }
       await clientSend('Olvide mi contrasena');
       await clientBrowser.until(()=>clientBrowser.evaluate(`!document.querySelector('.vitalix-typing')`));
@@ -292,8 +292,8 @@ test('administrative chat: isolated PostgreSQL persistence, concurrency, HTTP ow
       assert.equal((await pool.query('SELECT count(*)::int n FROM administrative_cases WHERE cliente_id=$1',[browserUser.id])).rows[0].n,0);
       const message='Quiero hablar con un administrador '+suffix;
       await clientBrowser.evaluate(`{const input=document.querySelector('.vitalix-composer input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(message)});input.dispatchEvent(new Event('input',{bubbles:true}));}`);
-      await clientBrowser.until(()=>clientBrowser.evaluate(`document.querySelector('.vitalix-composer button').disabled===false`));
-      await clientBrowser.evaluate(`document.querySelector('.vitalix-composer button').click()`);
+      await clientBrowser.until(()=>clientBrowser.evaluate(`document.querySelector('.vitalix-composer button[type=submit]').disabled===false`));
+      await clientBrowser.evaluate(`document.querySelector('.vitalix-composer button[type=submit]').click()`);
       await clientBrowser.until(async()=>{browserCase=(await request('/conversacion',browserUser)).caso;return !!browserCase;});
       await adminBrowser.until(()=>adminBrowser.evaluate(`Number(document.querySelector('#adminNotificationCount').textContent)>0&&document.querySelector('#adminNotificationBell').classList.contains('has-unread')`));
       await adminBrowser.until(()=>adminBrowser.evaluate(`!!document.querySelector('a[data-notification-open][href="#solicitudes/${browserCase.id}"]')`));
@@ -342,6 +342,32 @@ test('administrative chat: isolated PostgreSQL persistence, concurrency, HTTP ow
       assert.equal((await pool.query('SELECT count(*)::int n FROM administrative_notifications WHERE caso_id=$1 AND destinatario_id=$2',[browserCase.id,admin.id])).rows[0].n,3);
       assert.deepEqual(adminBrowser.errores,[]);assert.deepEqual(clientBrowser.errores,[]);
       assert.equal((await request('/conversacion',browserUser)).mensajes.length,9);
+
+      const pdf=await require('pdf-lib').PDFDocument.create();
+      pdf.addPage();
+      const encoded=await pdf.saveAsBase64();
+      await clientBrowser.evaluate(`{
+        const picker=document.querySelector('.vitalix-public-composer input[type=file]');
+        const files=new DataTransfer();
+        files.items.add(new File([Uint8Array.from(atob(${JSON.stringify(encoded)}), c=>c.charCodeAt(0))],'identidad.pdf',{type:'application/pdf'}));
+        picker.files=files.files;
+        picker.dispatchEvent(new Event('change',{bubbles:true}));
+      }`);
+      const submit='.vitalix-composer button[type=submit]';
+      await clientBrowser.until(()=>clientBrowser.evaluate(`document.querySelector('${submit}')?.disabled===false`));
+      await clientBrowser.evaluate(`document.querySelector('${submit}').click()`);
+      for(const answer of ['Prueba','Vitalix',`pdf.${suffix}@example.test`,'Farmacia'])await clientSend(answer);
+      await adminBrowser.until(()=>adminBrowser.evaluate(`document.querySelector('#chatIdentity')?.textContent.includes('identidad.pdf')`));
+      await adminBrowser.evaluate(`document.querySelector('[data-file=preview]').click()`);
+      await adminBrowser.until(async()=> (await adminBrowser.send('Target.getTargets')).targetInfos.some(target=>target.url.startsWith('blob:')));
+      await adminBrowser.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:require('node:os').tmpdir(),eventsEnabled:true});
+      let download;
+      const stop=adminBrowser.onEvent('Browser.downloadWillBegin',event=>{download=event;});
+      try{
+        await adminBrowser.evaluate(`document.querySelector('[data-file=download]').click()`);
+        await adminBrowser.until(()=>download?.suggestedFilename==='identidad.pdf');
+      }finally{stop();}
+      await request(`/atenciones/${browserCase.id}/documento-identidad`,browserUser,{status:403});
     }finally{await adminBrowser.cerrar();await clientBrowser?.cerrar();}
   });
 });

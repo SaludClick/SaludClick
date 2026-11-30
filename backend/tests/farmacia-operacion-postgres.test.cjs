@@ -30,14 +30,15 @@ test('PostgreSQL: asignación explícita valida actor, EPS, afiliación y farmac
     await repo.asignar(1,1,3);
     const result=await repo.listar(3,v.listado({paciente:'Ana',tamano:'1'}));
     assert.equal(result.paginacion.total,3);assert.equal(result.pedidos.length,1);
-    assert.equal(result.pedidos[0].usuario.nombre,'Ana');assert.equal(result.pedidos[0].eps,'EPS A');assert.equal(result.pedidos[0].detalles[0].cantidad,3);
+    assert.equal(result.pedidos[0].usuario.nombre,'Ana');assert.equal(result.pedidos[0].eps,'EPS A');
+    const firstOrder=await repo.listar(3,v.listado({id:'1'}));assert.equal(firstOrder.pedidos[0].detalles[0].cantidad,3);
     await assert.rejects(repo.detalle(3,2),{status:404});
     assert.equal((await db.query("SELECT count(*)::int AS n FROM notificaciones_farmacia WHERE referencia_evento='solicitud:1:asignada'")).rows[0].n,1);
 });
 test('PostgreSQL: transiciones, pago real, evidencia, historial, idempotencia y cantidades confirmadas',async()=>{
     const input=(estadoActual,estado,version)=>v.transicion({estadoActual,estado,version,clave:randomUUID(),recepcion:estado==='ENTREGADA'?'Recibido por paciente':''});
     await assert.rejects(repo.avanzar(3,3,input('APROBADA','PREPARANDO',1)),{status:409});
-    await assert.rejects(repo.avanzar(3,4,input('APROBADA','PREPARANDO',1)),{status:409});
+    await assert.rejects(repo.avanzar(4,3,input('APROBADA','PREPARANDO',1)),{status:404});
     const first=input('APROBADA','PREPARANDO',1);
     await repo.avanzar(3,1,first);assert.equal((await repo.avanzar(3,1,first)).repetido,true);
     await assert.rejects(repo.avanzar(3,1,{...first,observaciones:'otra'}),{status:409});

@@ -6,52 +6,24 @@ const resultados = [
     ["DIRECCION_INCORRECTA", "Dirección incorrecta"], ["DEVOLUCION", "Devolución"]
 ];
 
-function formularioAdjuntos(visita) {
-    const form = document.createElement("form");
-    const label = document.createElement("label");
-    label.textContent = "Documento de la visita (PDF, máximo 5 MB)";
-    const file = document.createElement("input");
-    file.type = "file";
-    file.accept = ".pdf,application/pdf";
-    file.required = true;
-    label.append(file);
-    const submit = document.createElement("button");
-    submit.type = "submit";
-    submit.className = "ad-primary";
-    submit.textContent = "Compartir con el paciente";
-    const status = document.createElement("p");
-    status.setAttribute("role", "status");
-    status.textContent = `${visita.adjuntos} de 5 documentos compartidos.`;
-    form.append(label, submit, status);
-    form.addEventListener("submit", async event => {
-        event.preventDefault();
-        const archivo = file.files[0];
-        if (!archivo || !/\.pdf$/i.test(archivo.name) || archivo.size > 5242880) {
-            status.textContent = "Selecciona un PDF de hasta 5 MB.";
-            return;
-        }
-        submit.disabled = file.disabled = true;
-        status.textContent = "Compartiendo documento…";
-        try {
-            const dataUrl = await new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => resolve(reader.result);
-                reader.onerror = () => reject(new Error("No se pudo leer el archivo."));
-                reader.readAsDataURL(archivo);
-            });
-            const { datos } = await apiFetch(`/api/dispensacion/solicitudes/${visita.solicitud_id}/adjuntos`, {
-                method: "POST",
-                body: JSON.stringify({ visita_id: visita.visita_id, nombre: archivo.name, contenido: dataUrl.split(",")[1] })
-            });
-            form.reset();
-            status.textContent = `${datos.nombre} está disponible en el pedido del paciente.`;
-        } catch (error) {
-            status.textContent = error.message;
-        } finally {
-            submit.disabled = file.disabled = false;
-        }
+const evidenciaValida = file => file?.size>0 && file.size<=5242880 && /\.(?:pdf|jpe?g|png)$/i.test(file.name);
+const evidenciaInvalida = "Selecciona un PDF, JPG, JPEG o PNG de hasta 5 MB.";
+
+function leerEvidencia(file) {
+    return new Promise((resolve,reject)=>{
+        const reader=new FileReader();
+        reader.onload=()=>resolve({nombre:file.name,contenido:String(reader.result).split(",")[1]});
+        reader.onerror=()=>reject(new Error("No se pudo leer el comprobante."));
+        reader.readAsDataURL(file);
     });
-    return form;
+}
+
+function verEvidencia(file) {
+    if(!evidenciaValida(file))return;
+    const type=/\.pdf$/i.test(file.name)?"application/pdf":/\.png$/i.test(file.name)?"image/png":"image/jpeg";
+    const url=URL.createObjectURL(new Blob([file],{type}));
+    window.open(url,"_blank","noopener,noreferrer");
+    setTimeout(()=>URL.revokeObjectURL(url),60000);
 }
 
 if (checkAuthGuard()) {
@@ -71,12 +43,82 @@ if (checkAuthGuard()) {
                 body: JSON.stringify({ visita_id: visita.visita_id, ...extra })
             });
             sessionStorage.removeItem(intent);
-            await cargar(accion === "INICIAR_VISITA" ? "Visita iniciada." : "Resultado registrado.");
+            await cargar(accion === "INICIAR_VISITA" ? "Visita iniciada." : extra.resultado==="ENTREGADA"
+                ? "Entrega confirmada. Comprobante disponible para la farmacia y la IPS."
+                : "Resultado registrado.");
+            return true;
         } catch (error) {
             if (error.status && error.status < 500) sessionStorage.removeItem(intent);
             estado.textContent = error.message;
+            return false;
         } finally { button.disabled = false; }
     }
+
+    const evidencia = document.getElementById("evidenciaAsignada");
+    const entrega = evidencia.elements.entrega;
+    const archivo = evidencia.elements.evidencia;
+    const adjuntar = evidencia.querySelector("[data-adjuntar]");
+    const vistaPrevia = evidencia.querySelector("[data-vista-previa]");
+    const enviar = evidencia.querySelector('button[type="submit"]');
+    const avisoEvidencia = evidencia.querySelector('[role="status"]');
+    let entregasEnCurso = new Map();
+    let enviando = false;
+    let intentoVisita;
+
+    function actualizarEvidencia() {
+        const seleccionada = entregasEnCurso.get(entrega.value);
+        const valido = evidenciaValida(archivo.files[0]);
+        entrega.disabled = enviando || !entregasEnCurso.size;
+        archivo.disabled = adjuntar.disabled = enviando;
+        vistaPrevia.disabled = enviando || !valido;
+        enviar.disabled = enviando || !valido || !seleccionada || Date.parse(seleccionada.vence_at) <= Date.now();
+    }
+
+    function listarEntregasEvidencia(visitas) {
+        const seleccion = entrega.value;
+        entregasEnCurso = new Map(visitas.filter(v => v.iniciada && Date.parse(v.vence_at) > Date.now())
+            .map(v => [v.visita_id, v]));
+        entrega.replaceChildren(new Option(entregasEnCurso.size ? "Selecciona una entrega iniciada" : "No hay entregas disponibles", ""),
+            ...[...entregasEnCurso.values()].map(v => new Option(`Entrega #${v.solicitud_id}`, v.visita_id)));
+        entrega.value = entregasEnCurso.has(seleccion) ? seleccion : "";
+        actualizarEvidencia();
+    }
+
+    adjuntar.addEventListener("click", () => archivo.click());
+    vistaPrevia.addEventListener("click", () => verEvidencia(archivo.files[0]));
+    entrega.addEventListener("change", actualizarEvidencia);
+    archivo.addEventListener("change", () => {
+        if (intentoVisita) sessionStorage.removeItem(`saludclick:visita:${intentoVisita}:RESULTADO_VISITA:ENTREGADA`);
+        intentoVisita = undefined;
+        const file = archivo.files[0];
+        if (file && !evidenciaValida(file)) archivo.value = "";
+        avisoEvidencia.textContent = archivo.files[0]?.name || (file ? evidenciaInvalida : "");
+        actualizarEvidencia();
+    });
+    evidencia.addEventListener("submit", async event => {
+        event.preventDefault();
+        actualizarEvidencia();
+        if (enviar.disabled) return;
+        const visita = entregasEnCurso.get(entrega.value);
+        enviando = true;
+        actualizarEvidencia();
+        try {
+            const comprobante = await leerEvidencia(archivo.files[0]);
+            intentoVisita = visita.visita_id;
+            if (await operar(visita, "RESULTADO_VISITA", { resultado: "ENTREGADA", comprobante }, enviar)) {
+                archivo.value = "";
+                intentoVisita = undefined;
+                avisoEvidencia.textContent = "Evidencia enviada. Entrega confirmada.";
+            } else {
+                avisoEvidencia.textContent = estado.textContent;
+            }
+        } catch (error) {
+            avisoEvidencia.textContent = error.message;
+        } finally {
+            enviando = false;
+            actualizarEvidencia();
+        }
+    });
 
     function tarjeta(visita) {
         const card = document.createElement("article");
@@ -88,9 +130,18 @@ if (checkAuthGuard()) {
         badge.textContent = visita.iniciada ? "Visita en curso" : "Por iniciar";
         const address = document.createElement("p");
         address.textContent = visita.direccion;
+        const patient=document.createElement("p");
+        patient.textContent=`Paciente: ${visita.paciente}`;
         const expires = document.createElement("p");
         expires.textContent = `Vigencia: ${new Date(visita.vence_at).toLocaleString("es-CO")}`;
-        card.append(badge, heading, address, expires);
+        card.append(badge, heading, patient, address, expires);
+        const items=document.createElement("ul");
+        for(const item of visita.medicamentos||[]){
+            const line=document.createElement("li");
+            line.textContent=`${item.nombre} × ${item.cantidad}`;
+            items.append(line);
+        }
+        if(items.childElementCount)card.append(items);
         if (!visita.iniciada) {
             const start = document.createElement("button");
             start.type = "button";
@@ -111,15 +162,104 @@ if (checkAuthGuard()) {
             const submit = document.createElement("button");
             submit.type = "submit";
             submit.textContent = "Registrar resultado";
-            form.addEventListener("submit", event => {
-                event.preventDefault();
-                void operar(visita, "RESULTADO_VISITA", { resultado: select.value }, submit);
+            const proof=document.createElement("section");
+            const proofTitle=document.createElement("h3");
+            proofTitle.textContent="Evidencia de entrega";
+            const attach=document.createElement("button");
+            attach.type="button";
+            attach.textContent="Adjuntar PDF o fotografía";
+            const formats=document.createElement("p");
+            formats.textContent="PDF, JPG, JPEG o PNG, máximo 5 MB.";
+            const file=document.createElement("input");
+            file.type="file";
+            file.accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png";
+            file.hidden=true;
+            attach.addEventListener("click",()=>file.click());
+            const name=document.createElement("span");
+            name.setAttribute("role","status");
+            const actions=document.createElement("div");
+            const preview=document.createElement("button");
+            preview.type="button";
+            preview.textContent="Ver archivo";
+            const remove=document.createElement("button");
+            remove.type="button";
+            remove.textContent="Retirar archivo";
+            actions.append(preview,remove);
+            proof.append(proofTitle,attach,file,formats,name,actions);
+            const showProof=()=>{
+                proof.hidden=Boolean(select.value)&&select.value!=="ENTREGADA";
+                actions.hidden=!file.files.length;
+            };
+            select.addEventListener("change",showProof);
+            showProof();
+            file.addEventListener("change",()=>{
+                sessionStorage.removeItem(`saludclick:visita:${visita.visita_id}:RESULTADO_VISITA:ENTREGADA`);
+                const chosen=file.files[0];
+                if(chosen&&!evidenciaValida(chosen)){
+                    file.value="";
+                    name.textContent=evidenciaInvalida;
+                }else{
+                    name.textContent=chosen?`${chosen.name} · Puedes reemplazarlo antes de confirmar.`:"";
+                }
+                showProof();
             });
-            form.append(label, submit);
+            remove.addEventListener("click",()=>{
+                file.value="";
+                file.dispatchEvent(new Event("change"));
+                attach.focus();
+            });
+            preview.addEventListener("click",()=>verEvidencia(file.files[0]));
+            form.addEventListener("submit", async event => {
+                event.preventDefault();
+                if(submit.disabled)return;
+                const extra={resultado:select.value};
+                if(extra.resultado!=="ENTREGADA"){
+                    await operar(visita,"RESULTADO_VISITA",extra,submit);
+                    return;
+                }
+                const chosen=file.files[0];
+                if(!evidenciaValida(chosen)){
+                    name.textContent=evidenciaInvalida;
+                    return;
+                }
+                submit.disabled=select.disabled=file.disabled=attach.disabled=preview.disabled=remove.disabled=true;
+                try{
+                    extra.comprobante=await leerEvidencia(chosen);
+                    await operar(visita,"RESULTADO_VISITA",extra,submit);
+                }catch(error){name.textContent=error.message;}
+                finally{submit.disabled=select.disabled=file.disabled=attach.disabled=preview.disabled=remove.disabled=false;}
+            });
+            form.append(label,proof,submit);
             const hint = document.createElement("p");
-            hint.textContent = "La entrega exitosa requiere que el paciente confirme la recepción en su cuenta.";
-            card.append(formularioAdjuntos(visita), hint, form);
+            hint.textContent = visita.solo_formula
+                ? "Adjunta el comprobante al registrar una entrega realizada."
+                : "La entrega requiere el comprobante y la confirmación del paciente en su cuenta.";
+            card.append(hint,form);
         }
+        return card;
+    }
+
+    function mostrarGrupo(id, cards, emptyMessage) {
+        const group = document.getElementById(id);
+        if (cards.length) group.replaceChildren(...cards);
+        else {
+            const empty = document.createElement("p");
+            empty.className = "ad-card";
+            empty.textContent = emptyMessage;
+            group.replaceChildren(empty);
+        }
+    }
+
+    function tarjetaCompletada(delivery) {
+        const card = document.createElement("article");
+        card.className = "ad-card";
+        const title = document.createElement("h3");
+        title.textContent = `Entrega #${delivery.solicitud_id}`;
+        const date = document.createElement("time");
+        date.textContent = new Date(delivery.fecha).toLocaleString("es-CO");
+        const status = document.createElement("p");
+        status.textContent = delivery.estado === "PARCIAL" ? "Entrega parcial confirmada" : "Entrega confirmada";
+        card.append(title, date, status);
         return card;
     }
 
@@ -127,13 +267,29 @@ if (checkAuthGuard()) {
         refresh.disabled = true;
         lista.setAttribute("aria-busy", "true");
         estado.textContent = "Consultando tus visitas…";
-        const previous = new Map([...lista.querySelectorAll("select")].map(select => [select.dataset.visita, select.value]));
+        const previous = new Map([...lista.querySelectorAll("select[data-visita]")].map(select => [select.dataset.visita, select.value]));
         try {
-            const { datos } = await apiFetch("/api/dispensacion/mis-visitas");
-            lista.replaceChildren(...datos.map(tarjeta));
-            for (const select of lista.querySelectorAll("select")) select.value = previous.get(select.dataset.visita) || "";
-            estado.textContent = [message, datos.length ? "" : "No tienes entregas asignadas."].filter(Boolean).join(" ");
-        } catch (error) { estado.textContent = message ? `${message} No se pudo actualizar la lista: ${error.message}` : error.message; }
+            const { datos } = await apiFetch("/api/dispensacion/mis-visitas?resumen=1");
+            for (const metric of lista.querySelectorAll("[data-visitas-metrica]")) {
+                metric.textContent = datos.resumen[metric.dataset.visitasMetrica] ?? "—";
+            }
+            mostrarGrupo("visitasAsignadas", datos.visitas.filter(visita => !visita.iniciada).map(tarjeta),
+                datos.visitas.length ? "No tienes pedidos por iniciar."
+                    : "No tienes pedidos asignados. Podrás adjuntar la evidencia cuando tengas una entrega asignada y hayas iniciado la visita.");
+            mostrarGrupo("visitasEnCamino", datos.visitas.filter(visita => visita.iniciada).map(tarjeta), "No tienes entregas en camino.");
+            mostrarGrupo("visitasCompletadas", datos.completadas.map(tarjetaCompletada), "Aún no tienes entregas completadas.");
+            listarEntregasEvidencia(datos.visitas);
+            lista.hidden = false;
+            for (const select of lista.querySelectorAll("select[data-visita]")) {
+                select.value = previous.get(select.dataset.visita) || "";
+                select.dispatchEvent(new Event("change"));
+            }
+            estado.textContent = message;
+        } catch (error) {
+            listarEntregasEvidencia([]);
+            if ([401, 403].includes(error.status)) lista.hidden = true;
+            estado.textContent = message ? `${message} No se pudo actualizar la lista: ${error.message}` : error.message;
+        }
         finally {
             lista.setAttribute("aria-busy", "false");
             refresh.disabled = false;

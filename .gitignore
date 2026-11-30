@@ -147,3 +147,9 @@ private_uploads/
 /docs/calidad/reportes/farmacia-implementacion-*.png
 /docs/calidad/reportes/farmacia-integral-*.png
 /farmacia-integral-audit.json
+
+# Local security-audit backups may contain sensitive snapshots.
+/backups/security-audit-*/
+/backups/prod-prep-*/
+/backups/security-final-prep-*/
+/backups/

@@ -9,6 +9,7 @@ const actions = {
     CONCILIAR_VISITA: "Conciliar entrega firmada", DISPENSAR: "Confirmar recogida en farmacia"
 };
 const states = {
+    DOCUMENTADA: "Autorización PDF enviada",
     AUTORIZADA: "Autorizada", ASIGNADA: "Asignada", PREPARADA: "Preparada",
     EN_REPARTO: "En reparto", PARCIAL: "Entrega parcial", ENTREGADA: "Entregada",
     CANCELADA: "Cancelada", RECHAZADA: "Rechazada"
@@ -62,9 +63,10 @@ function initialize() {
 
     function selectActions() {
         const state = order?.estado;
-        if (order?.vencida) return role === 4 && ["AUTORIZADA", "ASIGNADA", "PREPARADA", "PARCIAL"].includes(state) ? ["CANCELAR"] : [];
+        if (order?.vencida) return role === 4 && ["DOCUMENTADA","AUTORIZADA", "ASIGNADA", "PREPARADA", "PARCIAL"].includes(state) ? ["CANCELAR"] : [];
         if (role === 1) return state === "AUTORIZADA" ? ["ASIGNAR"] : [];
         if (role === 4) return !state ? ["AUTORIZAR", "RECHAZAR"] :
+            state === "DOCUMENTADA" ? (order.medicamentos?.length?["AUTORIZAR","RECHAZAR"]:["RECHAZAR"]) :
             state === "AUTORIZADA" ? ["CORREGIR", "CANCELAR"] :
             ["ASIGNADA", "PREPARADA", "PARCIAL"].includes(state) ? ["CANCELAR"] : [];
         if (state === "PREPARADA") return ["PREPARAR", "ASIGNAR_VISITA", "DISPENSAR"];
@@ -93,11 +95,15 @@ function initialize() {
             const rows = document.createElement("div");
             rows.className = "dispensacion-renglones";
             const includeStage = action !== "PREPARAR";
-            const add = () => {
+            const add = item => {
                 const row = document.createElement("fieldset");
                 row.className = "dispensacion-renglon";
                 field(row, "Código del medicamento", "medicamento", "number");
                 field(row, "Unidades", "cantidad", "number");
+                if(item?.medicamento_id){
+                    row.querySelector("[name=medicamento]").value=item.medicamento_id;
+                    row.querySelector("[name=cantidad]").value=item.cantidad;
+                }
                 if (includeStage) {
                     field(row, "Etapa", "etapa", "number");
                     row.querySelector("[name=etapa]").value = "1";
@@ -115,8 +121,17 @@ function initialize() {
             button.textContent = "Agregar medicamento";
             button.addEventListener("click", add);
             fields.append(rows, button);
-            add();
-            if (includeStage) field(fields, "Vigente hasta", "vence_at", "datetime-local");
+            if(order?.estado==="DOCUMENTADA"&&order.medicamentos?.length)order.medicamentos.forEach(add);
+            else add();
+            if (includeStage){
+                field(fields, "Vigente hasta", "vence_at", "datetime-local");
+                if(order?.estado==="DOCUMENTADA"){
+                    const limit=new Date(order.vence_at);
+                    const local=new Date(limit.getTime()-limit.getTimezoneOffset()*60000).toISOString().slice(0,16);
+                    const input=fields.querySelector("[name=vence_at]");
+                    input.value=input.max=local;
+                }
+            }
         }
         if (action === "ASIGNAR") field(fields, "Identificador de farmacia", "farmacia_id", "number");
         if (action === "ASIGNAR_VISITA") field(fields, "Identificador del domiciliario", "domiciliario_id", "number");
@@ -166,6 +181,8 @@ function initialize() {
             list.append(term, detail);
         }
         summary.append(list);
+        if(role===4&&order?.estado==="DOCUMENTADA"&&!order.medicamentos?.length)
+            summary.append(Object.assign(document.createElement("p"),{textContent:"La farmacia aún no ha guardado los medicamentos."}));
         summary.hidden = false;
         const available = selectActions();
         selector.replaceChildren(...available.map(action => new Option(actions[action], action)));
@@ -217,4 +234,9 @@ function initialize() {
         } catch (error) { notice.textContent = error.message; }
         finally { busy(false); }
     });
+    const linkedId=new URLSearchParams(location.search).get("solicitud");
+    if(linkedId&&/^[1-9]\d{0,9}$/.test(linkedId)&&Number(linkedId)<=2147483647){
+        search.elements.solicitud.value=linkedId;
+        search.requestSubmit();
+    }
 }

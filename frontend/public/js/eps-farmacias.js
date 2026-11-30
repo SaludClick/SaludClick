@@ -35,7 +35,7 @@ export function iniciarFarmacias() {
             if (actual !== solicitudDetalle || !dialogo.open) return;
             titulo.textContent = nombreVisible(farmacia);
             const campos = {
-                ID: farmacia.id, EPS: eps.nombre, Convenio: convenioVisible(farmacia),
+                ID: farmacia.id, IPS: eps.nombre, Convenio: convenioVisible(farmacia),
                 'Fecha del vínculo': farmacia.vinculada_at ? formatoFecha.format(new Date(farmacia.vinculada_at)) : 'Sin fecha registrada'
             };
             for (const [etiqueta, valor] of Object.entries(campos)) {

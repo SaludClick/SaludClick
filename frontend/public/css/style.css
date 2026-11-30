@@ -7277,9 +7277,69 @@ a {
 
 .auth-google {
     display: flex;
-    min-height: 42px;
+    min-height: 54px;
     justify-content: center;
+    align-items: center;
+    padding: 6px 10px;
     overflow-x: auto;
+    border: 1px solid #e2ebe5;
+    border-radius: 12px;
+    background: #fff;
+    transition: border-color .18s ease, box-shadow .18s ease;
+}
+
+.auth-google:focus-within,
+.auth-google:hover {
+    border-color: var(--public-green);
+    box-shadow: 0 0 0 3px rgba(8, 127, 89, .10);
+}
+
+.auth-google-message {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border: 1px solid #f1c9c5;
+    border-radius: 10px;
+    background: #fff7f6;
+    color: #9f2d25;
+    font-size: 13px;
+    line-height: 1.45;
+    text-align: center;
+}
+
+.auth-google-message.is-success {
+    border-color: var(--public-green);
+    background: var(--public-green-soft);
+    color: var(--public-green-dark);
+}
+
+.auth-google-message.is-denied {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    border-color: var(--public-green);
+    background: var(--public-green-soft);
+    color: var(--public-green-dark);
+    text-align: left;
+}
+
+.auth-google-message.is-denied[hidden] {
+    display: none;
+}
+
+.auth-google-message.is-denied > i {
+    margin-top: 2px;
+    color: var(--public-green);
+    font-size: 17px;
+}
+
+.auth-google-message.is-denied > span,
+.auth-google-message.is-denied > span > span {
+    display: block;
+}
+
+.auth-google-message.is-denied strong {
+    margin-bottom: 3px;
+    font-size: 14px;
 }
 
 .auth-account-note {

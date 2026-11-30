@@ -7,6 +7,7 @@
         "dev": "nodemon server.js",
         "start": "node server.js",
         "test": "node --test tests/*.test.cjs",
+        "check:smtp": "node scripts/verify-smtp.cjs",
         "resend:verificar": "node scripts/check-resend.cjs",
         "test:integration:administrative": "node --test tests/administrative.postgres.cjs",
         "test:integration:administrative-chat": "node --test tests/administrative-chat.isolated.cjs",
@@ -39,7 +40,9 @@
         "helmet": "8.3.0",
         "jsonwebtoken": "^9.0.3",
         "nodemailer": "10.4.0",
+        "pdf-lib": "1.17.1",
         "pg": "^8.23.1",
+        "redis": "^5.12.4",
         "sharp": "0.35.5",
         "socket.io": "^4.8.4"
     },

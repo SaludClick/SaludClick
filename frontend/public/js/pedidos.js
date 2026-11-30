@@ -9,7 +9,8 @@ import { checkAuthGuard, initAuth, getToken } from './auth.js';
 import {
     leerEstado,
     STORAGE_KEY,
-    setCatalogo
+    setCatalogo,
+    estadoSolicitudFormula
 } from './pedido-temporal.js';
 
 import { apiFetch } from './api.js';
@@ -23,6 +24,48 @@ if (checkAuthGuard()) {
         async () => {
 
             initAuth();
+            const formulaForm = document.getElementById('nuevaSolicitudFormula');
+            const formulaFile = document.getElementById('archivoSolicitudFormula');
+            const formulaResult = document.getElementById('resultadoSolicitudFormula');
+            let formulaKey;
+            formulaFile.addEventListener('change', () => { formulaKey = undefined; });
+            formulaForm.addEventListener('submit', async event => {
+                event.preventDefault();
+                const file = formulaFile.files[0];
+                if (!file || !/\.pdf$/i.test(file.name) || !file.size || file.size > 5 * 1024 * 1024) {
+                    formulaResult.textContent = 'Selecciona un PDF de hasta 5 MB.';
+                    return;
+                }
+                const button = formulaForm.querySelector('button');
+                if(button.disabled)return;
+                button.disabled = formulaFile.disabled = true;
+                formulaResult.textContent = 'Enviando fórmula…';
+                try {
+                    const contenido = await new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(String(reader.result).split(',')[1]);
+                        reader.onerror = () => reject(new Error('No se pudo leer el PDF.'));
+                        reader.readAsDataURL(file);
+                    });
+                    formulaKey ||= crypto.randomUUID();
+                    const receipt = await apiFetch('/api/pedidos', {
+                        method:'POST', headers:{'Idempotency-Key':formulaKey},
+                        body:JSON.stringify({formulaPdf:{nombre:file.name,contenido}})
+                    });
+                    if (receipt?.ok !== true || receipt.soloFormula !== true || receipt.asignacionPendiente !== false ||
+                        !Number.isSafeInteger(receipt.solicitudId) || receipt.solicitudId < 1) {
+                        throw new Error('El servidor no confirmó el registro y la asignación de la fórmula. Puedes reintentar el envío.');
+                    }
+                    formulaResult.textContent = `Fórmula enviada. Solicitud #${receipt.solicitudId}.`;
+                    formulaForm.reset();
+                    formulaKey = undefined;
+                    await cargarPedidos();
+                } catch (error) {
+                    formulaResult.textContent = error.message;
+                } finally {
+                    button.disabled = formulaFile.disabled = false;
+                }
+            });
 
 
             // =================================================
@@ -740,132 +783,61 @@ if (checkAuthGuard()) {
             // MIS PEDIDOS
             // =================================================
 
-            async function cargarPedidos() {
-
-                const table =
-                    document.getElementById(
-                        'tablaPedidos'
-                    );
-
-
-                table.replaceChildren();
-
-
-                try {
-
-                    const {
-                        pedidos
-                    } = await apiFetch(
-                        '/api/pedidos'
-                    );
-
-
-                    if (
-                        !Array.isArray(pedidos)
-                        ||
-                        !pedidos.length
-                    ) {
-
-                        const row =
-                            table.insertRow();
-
-                        const cell =
-                            row.insertCell();
-
-                        cell.colSpan = 5;
-
-                        cell.textContent =
-                            'Aún no tienes pedidos.';
-
-                        return;
-                    }
-
-
-                    pedidos.forEach(
-                        pedido => {
-
-                            const row =
-                                table.insertRow();
-
-
-                            [
-
-                                `#${pedido.id}`,
-
-                                new Date(
-                                    pedido.fecha
-                                ).toLocaleString(
-                                    'es-CO'
-                                ),
-
-                                money(
-                                    pedido.total
-                                ),
-
-                                pedido.estado ||
-                                'PENDIENTE',
-
-                                `${
-                                    pedido.pago_estado ||
-                                    'SIN PAGO'
-                                }${
-                                    pedido.ultimos_digitos
-                                        ? ` • ****${pedido.ultimos_digitos}`
-                                        : ''
-                                }`
-
-                            ].forEach(
-                                value => {
-
-                                    row.insertCell()
-                                        .textContent =
-                                        value;
-                                }
-                            );
-                            if (pedido.tipo_entrega === "DOMICILIO" && Number.isSafeInteger(pedido.id)) {
-                                const link = document.createElement("a");
-                                link.href = `/pages/constancia-entrega.html?solicitud=${pedido.id}`;
-                                link.textContent = "Constancia y documentos";
-                                row.cells[0].append(" · ", link);
-                            }
-                        }
-                    );
-
-
-                } catch (error) {
-
-                    const row =
-                        table.insertRow();
-
-                    const cell =
-                        row.insertCell();
-
-                    cell.colSpan = 5;
-
-                    cell.textContent =
-                        `No se pudo consultar el historial: ${error.message}`;
+            const stages = ['Recibido', 'Preparado', 'Enviado', 'Entregado'];
+            const legacyStates = {PENDIENTE:'Pendiente',APROBADA:'Aprobado',PREPARANDO:'En preparación',LISTA:'Listo',ENTREGADA:'Entregado',CANCELADA:'Cancelado'};
+            const make = (tag, text, className) => {
+                const node = document.createElement(tag);
+                node.textContent = text;
+                if (className) node.className = className;
+                return node;
+            };
+            function orderCard(order) {
+                const status = order.solo_formula ? estadoSolicitudFormula(order.estado_dispensacion) : legacyStates[order.estado] || 'Por confirmar';
+                const article = make('article', '', 'patient-order');
+                const header = make('div', '', 'patient-order-heading');
+                const identity = make('div', '');
+                identity.append(make('h3', 'Solicitud #' + order.id));
+                if (order.fecha) identity.append(make('p', new Date(order.fecha).toLocaleDateString('es-CO', {dateStyle:'long'})));
+                header.append(identity, make('span', status, 'patient-status'));
+                article.append(header);
+                const index = stages.indexOf(status);
+                if (order.solo_formula && index >= 0) {
+                    const progress = make('ol', '', 'patient-progress');
+                    progress.setAttribute('aria-label', 'Avance del pedido');
+                    stages.forEach((label, step) => {
+                        const item = make('li', label);
+                        if (step <= index) item.classList.add('patient-complete');
+                        if (step === index) item.setAttribute('aria-current', 'step');
+                        progress.append(item);
+                    });
+                    article.append(progress);
                 }
+                if (!order.solo_formula && order.tipo_entrega === 'DOMICILIO' && Number.isSafeInteger(order.id)) {
+                    const link = make('a', 'Constancia y documentos');
+                    link.href = '/pages/constancia-entrega.html?solicitud=' + order.id;
+                    article.append(link);
+                }
+                return article;
+            }
+            let pedidosEnConsulta = false;
+            async function cargarPedidos(background = false) {
+                if (pedidosEnConsulta) return;
+                pedidosEnConsulta = true;
+                const status = document.getElementById('estadoSeguimiento');
+                const list = document.getElementById('tablaPedidos');
+                try {
+                    const {pedidos} = await apiFetch('/api/pedidos');
+                    const orders = [...new Map(pedidos.map(order => [order.id, order])).values()];
+                    list.replaceChildren(...orders.map(orderCard));
+                    status.textContent = orders.length ? '' : 'Todavía no tienes solicitudes. Carga tu fórmula médica para empezar.';
+                } catch (error) {
+                    if (!background) status.textContent = 'No se pudo consultar el seguimiento. ' + error.message;
+                } finally { pedidosEnConsulta = false; }
             }
 
-
-            // =================================================
-            // INICIO
-            // =================================================
-
-            actualizarDireccion();
-
-
-            /*
-             * IMPORTANTE:
-             * Primero catálogo.
-             * Después carrito.
-             */
-
-            await cargarCatalogo();
-
-            renderCart();
-
             await cargarPedidos();
+            window.setInterval(() => { if(!document.hidden)void cargarPedidos(true); },15000);
+            document.addEventListener('visibilitychange', () => { if(!document.hidden)void cargarPedidos(true); });
 
 
             // =================================================

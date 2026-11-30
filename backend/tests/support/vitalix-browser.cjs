@@ -9,7 +9,7 @@ module.exports = async function testVitalix({ t, evaluate, go, click, until, sen
         if (enter) {
             await send('Input.dispatchKeyEvent', { type:'keyDown', key:'Enter', code:'Enter', windowsVirtualKeyCode:13 });
             await send('Input.dispatchKeyEvent', { type:'keyUp', key:'Enter', code:'Enter', windowsVirtualKeyCode:13 });
-        } else await click('.vitalix-composer button');
+        } else await click('button[aria-label="Enviar mensaje"]');
     }
     await t.test('VITALIX conversa con reglas, conserva historial y protege el alcance', async () => {
         await evaluate(`localStorage.removeItem('saludclick_token'); localStorage.removeItem('saludclick_user'); sessionStorage.removeItem('saludclick_token'); sessionStorage.removeItem('saludclick_user'); sessionStorage.removeItem('saludclick_vitalix_conversation_v1')`);
@@ -23,7 +23,7 @@ module.exports = async function testVitalix({ t, evaluate, go, click, until, sen
         assert.match(await lastReply(), /¡Hola!/);
         assert.equal(await evaluate(`document.querySelector('.vitalix-message-user').innerText.includes('Hola.')`), true);
         assert.equal(await evaluate(`document.querySelectorAll('.vitalix-time').length`), 2);
-        assert.equal(await evaluate(`document.querySelector('.vitalix-composer button').disabled`), true);
+        assert.equal(await evaluate(`document.querySelector('button[aria-label="Enviar mensaje"]').disabled`), true);
         await write('No puedo ingresar'); await waitReply();
         assert.match(await evaluate(`[...document.querySelectorAll('.vitalix-message-assistant')].at(-1).innerText`), /cuenta activa.*aprobación/);
         await write('Tengo una cuenta activa'); await waitReply();

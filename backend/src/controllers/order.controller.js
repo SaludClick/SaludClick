@@ -5,6 +5,7 @@ const orderService = require("../services/order.service");
 // =================================================
 
 async function crearPedido(req, res) {
+    res.set('Cache-Control','no-store');
     const idempotencyKey = req.get("Idempotency-Key");
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
         String(idempotencyKey || "")
@@ -26,16 +27,21 @@ async function crearPedido(req, res) {
 
         res.status(201).json({
             ok: true,
-            mensaje: "Pedido creado y pago simulado aprobado.",
+            mensaje: publico.soloFormula ? "Fórmula médica recibida." : "Pedido creado y pago simulado aprobado.",
             ...publico
         });
 
     } catch (error) {
-        console.error("Error al crear pedido.");
-
-        const status = [400, 409].includes(error.status)
+        if (Object.hasOwn(req.body || {}, 'formulaPdf') && ['42P01', '42703'].includes(error.code)) {
+            return res.status(503).json({
+                ok: false, codigo: 'SOLICITUD_FORMULA_ESQUEMA_PENDIENTE',
+                mensaje: 'El esquema para solicitudes con fórmula médica no está actualizado. La solicitud no se guardó.'
+            });
+        }
+        const status = [400, 403, 409, 503].includes(error.status)
             ? error.status
             : 500;
+        if(status===500)console.error("Error al crear pedido.");
         res.status(status).json({
             ok: false,
             mensaje: status === 500

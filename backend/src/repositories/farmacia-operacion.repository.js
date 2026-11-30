@@ -40,20 +40,22 @@ function createRepository(db = require('../config/database'), notificationsEnabl
     }
     const scoped=(id,write,operation)=>tx(id,3,write,async c=>{await sourceScope(c,id);return operation(c);});
     async function pedido(c,farmaciaId,id,lock=false) {
-        const {rows}=await c.query(`SELECT s.id,s.fecha AT TIME ZONE 'UTC' AS fecha,s.estado,s.tipo_entrega,s.observaciones,
-          s.updated_at AT TIME ZONE 'UTC' AS updated_at,
+        const {rows}=await c.query(`SELECT s.id,s.fecha AT TIME ZONE 'UTC' AS fecha,s.estado,s.tipo_entrega,s.observaciones,s.solo_formula,s.direccion,
+          s.updated_at AT TIME ZONE 'UTC' AS updated_at,d.estado AS estado_dispensacion,d.saldo_etapa,
+          d.vence_at<=clock_timestamp() AS autorizacion_vencida,
+          CASE WHEN d.farmacia_id=fa.farmacia_id THEN d.autorizacion_nombre END AS autorizacion_nombre,
           fa.version,u.nombre,u.apellido,u.tipo_documento,u.cedula,af.eps_id,ee.nombre AS eps
           FROM solicitudes s JOIN farmacia_asignaciones fa ON fa.solicitud_id=s.id
+          LEFT JOIN dispensaciones_etapas d ON d.solicitud_id=s.id
           JOIN usuarios u ON u.id=s.usuario_id
           JOIN afiliado_cuentas_origen af ON af.usuario_id=u.id
           JOIN eps_entidades ee ON ee.id=af.eps_id
           WHERE ${AMBITO} AND s.id=$2 ${lock?'FOR UPDATE OF s,fa':''}`,[farmaciaId,id]);
         if(!rows[0])throw fallo(404,'SOLICITUD_NO_DISPONIBLE','Solicitud no encontrada en tu ámbito autorizado.');
         const order=rows[0];
-        const details=await c.query(`SELECT d.cantidad,d.subtotal,m.id,m.nombre,m.descripcion,m.presentacion,m.requiere_formula,m.estado
+        const details=await c.query(`SELECT d.cantidad,m.id,m.nombre,m.descripcion,m.presentacion,m.requiere_formula,m.estado
           FROM detalle_solicitud d JOIN medicamentos m ON m.id=d.medicamento_id
           WHERE d.solicitud_id=$1 ORDER BY d.id${lock?' FOR SHARE OF d,m':''}`,[id]);
-        const pagos=await c.query(`SELECT estado,simulacion,monto FROM pagos WHERE solicitud_id=$1${lock?' FOR SHARE':''}`,[id]);
         const formulas=await c.query(`SELECT f.id,f.nombre_original AS nombre,f.nombre_archivo,f.tipo_mime,g.permite_descarga
           FROM farmacia_formulas_autorizadas g JOIN formulas_medicas f ON f.id=g.formula_id
           JOIN solicitudes s ON s.id=g.solicitud_id AND s.usuario_id=f.usuario_id AND g.autorizado_por=s.usuario_id
@@ -63,13 +65,13 @@ function createRepository(db = require('../config/database'), notificationsEnabl
           FROM farmacia_solicitud_eventos e JOIN usuarios u ON u.id=e.actor_id
           WHERE e.solicitud_id=$1 AND e.farmacia_id=$2 ORDER BY e.id`,[id,farmaciaId]);
         const detalles=details.rows.map(({cantidad,subtotal,...medicamento})=>({cantidad,medicamento}));
-        const condiciones=operacion({...order,detalles,pagos:pagos.rows});
+        const condiciones=operacion({...order,detalles});
+        if(order.solo_formula&&!formulas.rows.length){condiciones.bloqueos.push('FORMULA_NO_DISPONIBLE');condiciones.siguienteEstado=null;}
         if(require('../config/farmacia-stock').habilitado()&&order.estado==='APROBADA'&&detalles.some(d=>d.medicamento.estado!=='DISPONIBLE')){condiciones.bloqueos.push('MEDICAMENTO_NO_DISPONIBLE');condiciones.siguienteEstado=null;}
-        const total=details.rows.reduce((n,d)=>n+Math.round(Number(d.subtotal)*100),0);
-        const pagado=pagos.rows.filter(p=>p.estado==='APROBADO'&&p.simulacion===false).reduce((n,p)=>n+Math.round(Number(p.monto)*100),0);
-        if(!Number.isSafeInteger(total)||total<=0||!Number.isSafeInteger(pagado)||pagado<total){condiciones.bloqueos.push('PAGO_REAL_INSUFICIENTE');condiciones.siguienteEstado=null;}
         if(detalles.some(d=>!Number.isSafeInteger(d.cantidad)||d.cantidad<1)){condiciones.bloqueos.push('CANTIDADES_INVALIDAS');condiciones.siguienteEstado=null;}
-        return {id:order.id,fecha:order.fecha,estado:order.estado,tipo_entrega:order.tipo_entrega,
+        return {id:order.id,fecha:order.fecha,estado:order.estado,tipo_entrega:order.tipo_entrega,solo_formula:order.solo_formula,direccion:order.direccion,
+          estado_dispensacion:order.estado_dispensacion,saldo_etapa:order.saldo_etapa,
+          autorizacion_nombre:order.autorizacion_nombre,autorizacion_vencida:order.autorizacion_vencida,
           version:order.version,observaciones:order.observaciones,updated_at:order.updated_at,
           usuario:{nombre:order.nombre,apellido:order.apellido,tipo_documento:order.tipo_documento,cedula:order.cedula},eps:order.eps,
           detalles,formulas:formulas.rows,historial:historial.rows,
@@ -86,12 +88,13 @@ function createRepository(db = require('../config/database'), notificationsEnabl
         if(o.hasta)sql+=` AND s.fecha<((${add(o.hasta)}::date+interval '1 day') AT TIME ZONE 'America/Bogota' AT TIME ZONE 'UTC')`;
         return sql;
     }
-    async function autorizarFormulaEn(c, pacienteId, solicitudId, formulaId, permiteDescarga, { pdfRequerido = false } = {}) {
+    async function autorizarFormulaEn(c, pacienteId, solicitudId, formulaId, permiteDescarga, { pdfRequerido = false, soloFormula = false } = {}) {
         const { rows: [formula] } = await c.query(`SELECT f.nombre_archivo,f.tipo_mime FROM formulas_medicas f
           JOIN solicitudes s ON s.usuario_id=f.usuario_id
           JOIN usuarios u ON u.id=s.usuario_id AND u.rol_id=2 AND u.estado='ACTIVO'
-          WHERE s.id=$1 AND f.id=$2 AND f.usuario_id=$3 AND f.estado<>'ELIMINADA' FOR SHARE OF f,s,u`,
-        [solicitudId,formulaId,pacienteId]);
+          WHERE s.id=$1 AND f.id=$2 AND f.usuario_id=$3 AND f.estado<>'ELIMINADA'
+            AND (NOT s.solo_formula OR $4::boolean) FOR SHARE OF f,s,u`,
+        [solicitudId,formulaId,pacienteId,soloFormula]);
         if (!formula || (pdfRequerido && (formula.tipo_mime !== 'application/pdf' ||
             !await require('../services/farmacia-formula-archivo.service').archivoPrivado(formula)))) {
             throw pdfRequerido
@@ -105,6 +108,13 @@ function createRepository(db = require('../config/database'), notificationsEnabl
     }
     return {
         tx, pedido, scoped, autorizarFormulaEn,
+        async verificarAsignacionEn(c,farmaciaId,solicitudId){
+            await sourceScope(c,farmaciaId);
+            const {rows}=await c.query(`SELECT fa.farmacia_id FROM solicitudes s
+              JOIN farmacia_asignaciones fa ON fa.solicitud_id=s.id
+              WHERE ${AMBITO} AND s.id=$2 FOR SHARE OF fa`,[farmaciaId,solicitudId]);
+            if(rows.length!==1)throw fallo(403,'SOLICITUD_NO_DISPONIBLE','La asignación autorizada ya no está vigente.');
+        },
         contextoNotificaciones(farmaciaId,ids){return scoped(farmaciaId,false,async c=>{
             if(!ids.length)return [];
             return (await c.query(`SELECT s.id,s.fecha,concat_ws(' ',u.nombre,u.apellido) AS paciente FROM solicitudes s
@@ -162,13 +172,47 @@ function createRepository(db = require('../config/database'), notificationsEnabl
             const values=[farmaciaId],where=filtro(o,values);
             const from=`FROM solicitudes s JOIN farmacia_asignaciones fa ON fa.solicitud_id=s.id JOIN usuarios u ON u.id=s.usuario_id WHERE ${AMBITO}`;
             const total=(await c.query(`SELECT count(*)::int AS n ${from}${where}`,values)).rows[0].n;
-            const ids=(await c.query(`SELECT s.id ${from}${where} ORDER BY s.fecha,s.id LIMIT $${values.length+1} OFFSET $${values.length+2}`,[...values,o.take,o.skip])).rows;
-            const groups=(await c.query(`SELECT s.estado,count(*)::int AS n ${from} GROUP BY s.estado`,[farmaciaId])).rows;
+            const ids=(await c.query(`SELECT s.id ${from}${where} ORDER BY s.fecha DESC,s.id DESC LIMIT $${values.length+1} OFFSET $${values.length+2}`,[...values,o.take,o.skip])).rows;
+            const groups=(await c.query(`SELECT CASE WHEN s.solo_formula THEN
+                CASE d.estado WHEN 'PREPARADA' THEN 'LISTA' WHEN 'EN_REPARTO' THEN 'LISTA'
+                   WHEN 'ENTREGADA' THEN 'ENTREGADA' WHEN 'PARCIAL' THEN 'PREPARANDO'
+                   WHEN 'CANCELADA' THEN 'CANCELADA' WHEN 'RECHAZADA' THEN 'CANCELADA' ELSE 'PENDIENTE' END
+                ELSE s.estado::text END AS estado,count(*)::int AS n
+                FROM solicitudes s JOIN farmacia_asignaciones fa ON fa.solicitud_id=s.id
+                LEFT JOIN dispensaciones_etapas d ON d.solicitud_id=s.id AND s.solo_formula
+                WHERE ${AMBITO} GROUP BY 1`,[farmaciaId])).rows;
             const count=Object.fromEntries(groups.map(g=>[g.estado,g.n]));
             const pedidos=[];for(const {id} of ids)pedidos.push(await pedido(c,farmaciaId,id));
-            return {pedidos,resumen:{pendientes:count.APROBADA||0,preparando:count.PREPARANDO||0,listas:count.LISTA||0,entregadas:count.ENTREGADA||0},paginacion:{pagina:o.pagina,tamano:o.take,total,paginas:Math.ceil(total/o.take)}};
+            return {pedidos,resumen:{pendientes:(count.APROBADA||0)+(count.PENDIENTE||0),preparando:count.PREPARANDO||0,listas:count.LISTA||0,entregadas:count.ENTREGADA||0},paginacion:{pagina:o.pagina,tamano:o.take,total,paginas:Math.ceil(total/o.take)}};
         });},
         detalle:(farmaciaId,id)=>scoped(farmaciaId,false,async c=>({pedido:await pedido(c,farmaciaId,id)})),
+        guardarItemsFormula(farmaciaId,id,{items,version}){return scoped(farmaciaId,true,async c=>{
+            const p=await pedido(c,farmaciaId,id,true);
+            if(!['PENDIENTE','APROBADA'].includes(p.estado)||p.version!==version)
+                throw fallo(409,'SOLICITUD_CONFLICTO','Actualiza la solicitud antes de cambiar los medicamentos.');
+            if(p.estado_dispensacion!=='DOCUMENTADA'||!p.autorizacion_nombre||p.autorizacion_vencida)
+                throw fallo(409,'AUTORIZACION_NO_VIGENTE','Se requiere la autorización PDF vigente antes de guardar medicamentos.');
+            if(!(await require('../services/farmacia-formula-archivo.service').formulasDisponibles(p.formulas)).length)
+                throw fallo(409,'FORMULA_NO_DISPONIBLE','La fórmula médica debe estar disponible para revisar el pedido.');
+            const {rows: stock}=await c.query(`SELECT m.id,m.precio,(x.cantidad-x.reservado)::int AS libre
+              FROM farmacia_existencias x JOIN medicamentos m ON m.id=x.medicamento_id
+              WHERE x.farmacia_id=$1 AND m.id=ANY($2::int[]) AND m.estado IS NOT NULL AND m.estado<>'INACTIVO'
+              AND m.precio IS NOT NULL ORDER BY m.id FOR SHARE OF x,m`,[farmaciaId,items.map(item=>item.medicamentoId)]);
+            const disponibles=new Map(stock.map(row=>[row.id,row]));
+            for(const item of items){
+                if((disponibles.get(item.medicamentoId)?.libre??0)<item.cantidad)
+                    throw fallo(409,'STOCK_PROPIO_INSUFICIENTE','Un medicamento no tiene existencias suficientes en tu farmacia.');
+            }
+            await c.query('DELETE FROM detalle_solicitud WHERE solicitud_id=$1',[id]);
+            for(const {medicamentoId,cantidad} of items){
+                const precio=disponibles.get(medicamentoId).precio;
+                await c.query(`INSERT INTO detalle_solicitud(solicitud_id,medicamento_id,cantidad,precio,subtotal)
+                    VALUES($1,$2,$3,$4::numeric,$4::numeric*$3::int)`,[id,medicamentoId,cantidad,precio]);
+            }
+            await c.query('UPDATE solicitudes SET updated_at=now() WHERE id=$1',[id]);
+            await c.query('UPDATE farmacia_asignaciones SET version=version+1 WHERE solicitud_id=$1',[id]);
+            return {solicitudId:id};
+        });},
         avanzar(farmaciaId,id,input){return scoped(farmaciaId,true,async c=>{
             const p=await pedido(c,farmaciaId,id,true);
             const huella=createHash('sha256').update(JSON.stringify({id,...input})).digest('hex');
@@ -220,6 +264,19 @@ function createRepository(db = require('../config/database'), notificationsEnabl
             const unidades=(await c.query(`SELECT coalesce(sum((item->>'cantidad')::int),0)::int AS n FROM farmacia_solicitud_eventos e JOIN solicitudes s ON s.id=e.solicitud_id JOIN farmacia_asignaciones fa ON fa.solicitud_id=s.id CROSS JOIN LATERAL jsonb_array_elements(e.cantidades) item WHERE ${AMBITO} AND e.farmacia_id=$1 AND e.estado='ENTREGADA' AND ${intervalo}`,[farmaciaId,desde,hasta])).rows[0].n;
             const period=` AND s.fecha >= $2::date AND s.fecha < ($3::date+interval '1 day')`;
             const estados=(await c.query(`SELECT s.estado,count(*)::int AS total ${base}${period} GROUP BY s.estado ORDER BY s.estado`,[farmaciaId,desde,hasta])).rows;
+            const { formulas } = (await c.query(`SELECT count(*)::int AS formulas
+                FROM solicitudes s JOIN farmacia_asignaciones fa ON fa.solicitud_id=s.id
+                JOIN farmacia_formulas_autorizadas g ON g.solicitud_id=s.id AND g.activa AND g.autorizado_por=s.usuario_id
+                JOIN formulas_medicas f ON f.id=g.formula_id AND f.usuario_id=s.usuario_id AND f.estado<>'ELIMINADA'
+                WHERE ${AMBITO}${period}`,[farmaciaId,desde,hasta])).rows[0];
+            const etapas = process.env.DISPENSACION_ETAPAS_ENABLED === 'true' ? (await c.query(`SELECT
+                count(*) FILTER (WHERE d.autorizacion_actor_id IS NOT NULL)::int AS autorizaciones,
+                count(*) FILTER (WHERE d.estado IN ('AUTORIZADA','ASIGNADA')
+                    OR (d.solicitud_id IS NULL AND s.estado IN ('APROBADA','PREPARANDO')))::int AS por_preparar,
+                count(*) FILTER (WHERE d.estado='EN_REPARTO')::int AS despachos
+                FROM solicitudes s JOIN farmacia_asignaciones fa ON fa.solicitud_id=s.id
+                LEFT JOIN dispensaciones_etapas d ON d.solicitud_id=s.id AND d.farmacia_id=fa.farmacia_id
+                WHERE ${AMBITO}${period}`,[farmaciaId,desde,hasta])).rows[0] : null;
             const meses=(await c.query(`SELECT to_char(s.fecha,'YYYY-MM') AS mes,count(*)::int AS total ${base}${period} GROUP BY 1 ORDER BY 1`,[farmaciaId,desde,hasta])).rows;
             const evolucion=(await c.query(`SELECT to_char(s.fecha,'YYYY-MM') AS mes,count(*)::int AS total ${base}
               AND s.fecha >= date_trunc('month',$2::date::timestamp) - interval '11 months'
@@ -243,7 +300,9 @@ function createRepository(db = require('../config/database'), notificationsEnabl
             const anteriores=(await c.query(`SELECT count(*)::int AS n ${base} AND s.fecha>=($2::date-(($3::date-$2::date)+1)) AND s.fecha<$2::date`,[farmaciaId,desde,hasta])).rows[0].n;
             const recibidas=estados.reduce((n,g)=>n+g.total,0);
             const tendencia=anteriores>0?{metrica:'SOLICITUDES_RECIBIDAS',actual:recibidas,anterior:anteriores,variacionPorcentual:Math.round((recibidas/anteriores-1)*1000)/10}:null;
-            return {periodo:{desde,hasta},indicadores:{solicitudesRecibidas:recibidas,pacientesAtendidos:summary.pacientes,solicitudesPendientes:estados.filter(g=>['PENDIENTE','APROBADA','PREPARANDO','LISTA'].includes(g.estado)).reduce((n,g)=>n+g.total,0),solicitudesCompletadas:summary.completadas,medicamentosEntregados:unidades,medicamentosDisponibles:existencias?.disponibles??null},graficos:{evolucion,meses,pendientesMes,completadasMes,estados,pacientes,medicamentos},actividad,existencias,alertasStock,destacados,alcance:'ASIGNACIONES_VERIFICADAS',tendencia};
+            return {periodo:{desde,hasta},operacion:{formulasRecibidas:formulas,autorizacionesIps:etapas?.autorizaciones??null,
+                pedidosPorPreparar:etapas?.por_preparar??estados.filter(g=>['APROBADA','PREPARANDO'].includes(g.estado)).reduce((n,g)=>n+g.total,0),
+                despachosActivos:etapas?.despachos??null},indicadores:{solicitudesRecibidas:recibidas,pacientesAtendidos:summary.pacientes,solicitudesPendientes:estados.filter(g=>['PENDIENTE','APROBADA','PREPARANDO','LISTA'].includes(g.estado)).reduce((n,g)=>n+g.total,0),solicitudesCompletadas:summary.completadas,medicamentosEntregados:unidades,medicamentosDisponibles:existencias?.disponibles??null},graficos:{evolucion,meses,pendientesMes,completadasMes,estados,pacientes,medicamentos},actividad,existencias,alertasStock,destacados,alcance:'ASIGNACIONES_VERIFICADAS',tendencia};
         });}
     };
 }

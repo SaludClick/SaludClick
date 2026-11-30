@@ -1,20 +1,140 @@
 ---
+import DashboardMenu from "../../components/DashboardMenu.astro";
 import Layout from "../../layouts/Layout.astro";
+import HistorialEntregas from "../../components/HistorialEntregas.astro";
+const consultas = [
+  { id: 'afiliados', titulo: 'Afiliados', icono: 'fa-user-group', columnas: [['paciente', 'Afiliado'], ['tipo_documento', 'Tipo'], ['cedula', 'Documento'], ['eps', 'EPS'], ['estado', 'Estado'], ['cuenta', 'Cuenta'], ['ficha', 'Ficha']] },
+  { id: 'farmacias', titulo: 'Farmacias vinculadas', icono: 'fa-prescription-bottle-medical', columnas: [['farmacia', 'Farmacia'], ['eps', 'EPS'], ['ciudad', 'Ciudad']] },
+  { id: 'notificaciones', titulo: 'Notificaciones', icono: 'fa-bell', columnas: [['evento', 'Evento'], ['solicitud', 'Solicitud'], ['fecha', 'Fecha']] },
+  { id: 'reportes', titulo: 'Reportes', icono: 'fa-chart-column', columnas: [['estado', 'Estado'], ['total', 'Autorizaciones']] },
+  { id: 'perfil', titulo: 'Perfil IPS', icono: 'fa-id-card', columnas: [['nombre', 'Institución'], ['nit', 'NIT'], ['convenios', 'Convenios activos']] },
+  { id: 'inventario', titulo: 'Inventario', icono: 'fa-boxes-stacked', columnas: [['medicamento', 'Medicamento'], ['farmacia', 'Farmacia'], ['stock', 'Existencias'], ['minimo', 'Mínimo'], ['fecha', 'Actualización']] }
+];
 ---
 
-<Layout title="Panel IPS | SaludClick" bodyClass="ad-workspace">
+<Layout title="Panel IPS | SaludClick" bodyClass="ad-workspace role-dashboard">
   <link slot="head" rel="stylesheet" href="/css/administrative.css" />
+  <link slot="head" rel="stylesheet" href="/css/panel-menu.css" />
+  <link slot="head" rel="stylesheet" href="/css/role-dashboard.css" />
+  <link slot="head" rel="stylesheet" href="/css/ips-dashboard.css" />
+  <div class="ad-shell" data-panel-menu="ips">
+  <DashboardMenu role="IPS" home="/pages/ips.html" homeLabel="Dashboard" links={[
+    ...consultas.map(({ id, titulo, icono }): [string, string, string] => [titulo, `#ips-${id}`, icono]),
+    ['Autorizaciones PDF', '#ipsAutorizaciones', 'fa-file-medical'],
+    ['Comprobantes y entregas', '#historialEntregas', 'fa-file-pdf']
+  ]} />
   <main class="ad-main">
-    <header class="ad-heading">
-      <h1>Panel IPS</h1>
+    <header class="ad-topbar">
+      <div class="panel-menu-heading">
+        <button type="button" class="admin-menu-toggle" aria-label="Abrir menú" aria-expanded="false" aria-controls="roleSidebar"><span class="panel-menu-icon" aria-hidden="true"></span></button>
+        <strong>SaludClick · IPS</strong>
+      </div>
       <button type="button" id="btnLogout">Cerrar sesión</button>
     </header>
     <p id="ipsEstado" role="status">Comprobando el acceso…</p>
+    <section id="ipsInicio" class="ips-dashboard" aria-labelledby="ipsInicioTitulo" tabindex="-1">
+    <header class="ad-heading">
+      <h1 id="ipsInicioTitulo">Bienvenido al panel IPS</h1>
+    </header>
     <section class="ad-card" id="ipsEntidad" hidden aria-labelledby="ipsNombre">
       <h2 id="ipsNombre"></h2>
       <p>Tu cuenta tiene una vinculación activa con esta IPS.</p>
       <a class="ad-button" href="/pages/dispensacion.html">Gestionar dispensación</a>
     </section>
+    <p><a class="ad-button ad-primary" href="#ipsAutorizaciones">Cargar autorización médica</a></p>
+    <p><a class="ad-button" href="#ipsSeguimiento">Seguimiento</a></p>
+    <div id="ipsResumen" class="ad-grid role-metrics" aria-label="Resumen de la IPS" aria-busy="true">
+      {[
+        ['pacientes', 'Pacientes vinculados', 'fa-user-group'],
+        ['pendientes', 'Autorizaciones pendientes', 'fa-file-circle-exclamation'],
+        ['enviadas', 'Autorizaciones enviadas', 'fa-file-circle-check'],
+        ['en_reparto', 'Pedidos en reparto', 'fa-truck'],
+        ['entregas', 'Entregas completadas', 'fa-circle-check']
+      ].map(([key, label, icon]) => <article class="ad-card ad-stat"><i class={`fa-solid ${icon}`} aria-hidden="true"></i><span>{label}</span><strong data-ips-metrica={key}>—</strong></article>)}
+    </div>
+    <p id="ipsResumenAviso" role="status"></p>
+    <section class="ad-card" aria-labelledby="ipsActividadTitulo">
+      <h2 id="ipsActividadTitulo">Actividad reciente</h2>
+      <p id="ipsActividadEstado" role="status">Consultando actividad…</p>
+      <ul id="ipsActividad" class="role-activity"></ul>
+    </section>
+    </section>
+    {consultas.map(({ id, titulo, columnas }) => (
+      <section class="ad-card" id={`ips-${id}`} data-ips-consulta={id} tabindex="-1" aria-labelledby={`ips-titulo-${id}`} hidden>
+        <h2 id={`ips-titulo-${id}`}>{titulo}</h2>
+        {id !== 'perfil' && <form class="ad-toolbar">
+          {id === 'reportes'
+            ? <><label>Desde<input type="date" name="desde" /></label><label>Hasta<input type="date" name="hasta" /></label></>
+            : <label>Buscar<input type="search" name="buscar" maxlength="120" /></label>}
+          {id === 'afiliados' && <>
+            <label>EPS<select name="eps"><option value="">Todas</option></select></label>
+            <label>Estado<select name="estado"><option value="">Todos</option></select></label>
+          </>}
+          <button type="submit" class="ad-primary">{id === 'reportes' ? 'Consultar' : 'Buscar'}</button>
+        </form>}
+        <p role="status"></p>
+        <div class="ad-table-wrap"><table>
+          <thead><tr>{columnas.map(([key, label]) => <th scope="col" data-ips-campo={key}>{label}</th>)}</tr></thead>
+          <tbody></tbody>
+        </table></div>
+        {id !== 'perfil' && id !== 'reportes' && <nav class="ad-pagination" aria-label={`Páginas de ${titulo}`} hidden>
+          <button type="button" data-ips-anterior>Anterior</button>
+          {id === 'afiliados' && <span data-ips-pagina></span>}
+          <button type="button" data-ips-siguiente>Siguiente</button>
+        </nav>}
+        {id === 'afiliados' && <dialog aria-labelledby="ipsFichaAfiliadoTitulo">
+          <h3 id="ipsFichaAfiliadoTitulo">Ficha del afiliado</h3>
+          <p role="status"></p>
+          <dl></dl>
+          <form method="dialog"><button>Cerrar</button></form>
+        </dialog>}
+      </section>
+    ))}
+    <section class="ad-card" id="ipsAutorizaciones" tabindex="-1" aria-labelledby="ipsAutorizacionesTitulo" hidden>
+      <h2 id="ipsAutorizacionesTitulo">Cargar autorización médica</h2>
+      <form id="ipsBuscarPaciente">
+        <fieldset id="ipsBusquedaCampos" class="ad-toolbar ips-autorizacion-campos" disabled>
+          <label>Número de cédula<input name="buscar" type="search" inputmode="numeric" maxlength="30" required /></label>
+          <button type="submit" class="ad-primary">Buscar</button>
+        </fieldset>
+      </form>
+      <div id="ipsPacienteEncontrado" aria-live="polite" hidden>
+        <strong id="ipsPacienteNombre"></strong>
+        <p id="ipsPacienteDocumento"></p>
+      </div>
+      <form id="ipsEnviarAutorizacion">
+        <fieldset id="ipsEnvioCampos" class="ad-form ips-autorizacion-campos" disabled>
+          <label class="ad-wide">Solicitud y farmacia<select name="solicitud" required><option value="">Selecciona la solicitud</option></select></label>
+          <div class="ips-autorizacion-archivo">
+            <button id="ipsCargarPdf" type="button" aria-describedby="ipsPdfNombre">Cargar archivo PDF</button>
+            <input name="pdf" type="file" accept=".pdf,application/pdf" hidden />
+            <small id="ipsPdfNombre" aria-live="polite">Máximo 5 MB</small>
+          </div>
+          <label>Vigente hasta<input name="vence_at" type="datetime-local" required /></label>
+          <button type="submit" class="ad-primary">Enviar a Farmacia</button>
+        </fieldset>
+      </form>
+      <p id="ipsAutorizacionAviso" role="status">Comprobando el permiso de autorización…</p>
+      <h3>Historial de autorizaciones enviadas</h3>
+      <div class="ad-table"><table>
+        <thead><tr><th scope="col">Fecha</th><th scope="col">Paciente</th><th scope="col">Solicitud</th><th scope="col">Farmacia</th><th scope="col">Responsable</th><th scope="col">Revisión clínica</th></tr></thead>
+        <tbody id="ipsHistorialAutorizaciones"></tbody>
+      </table></div>
+      <button id="ipsMasAutorizaciones" type="button" hidden>Ver anteriores</button>
+    </section>
+    <section id="ipsSeguimiento" class="ad-card" tabindex="-1" aria-labelledby="ipsSeguimientoTitulo">
+      <h2 id="ipsSeguimientoTitulo">Seguimiento</h2>
+      <p id="ipsSeguimientoAviso" role="status"></p>
+      <a id="ipsAbrirSeguimiento" class="ad-button" href="/pages/dispensacion.html" hidden>Consultar una solicitud</a>
+    </section>
+    <HistorialEntregas />
   </main>
+  </div>
+  <script is:inline type="module" src="/js/panel-menu.js"></script>
   <script is:inline type="module" src="/js/ips.js"></script>
 </Layout>
+
+<style>
+  .ips-autorizacion-campos { border: 0; padding: 0; min-inline-size: 0; }
+  .ips-autorizacion-archivo { display: grid; gap: .35rem; overflow-wrap: anywhere; }
+</style>

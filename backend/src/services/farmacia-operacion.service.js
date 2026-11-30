@@ -29,6 +29,13 @@ function createService(repo=require('../repositories/farmacia-operacion.reposito
             return {pedido:await conArchivos(pedido)};
         },
         async avanzar(user,id,q,body,notify){v.objeto(q,[]);id=v.entero(id);const input=v.transicion(body);solicitudesDisponibles();const result=await repo.avanzar(user.id,id,input);if(result.destinatarios.length&&notify)try{await notify(result.destinatarios);}catch{}const {destinatarios,...data}=result;return data;},
+        guardarItemsFormula(user,id,q,body){
+            v.objeto(q,[]);
+            const input=v.itemsFormula(body);
+            solicitudesDisponibles();
+            require('../config/farmacia-stock').disponible();
+            return repo.guardarItemsFormula(user.id,v.entero(id),input);
+        },
         async asignar(user,id,q,body,notify){v.objeto(q,[]);v.objeto(body,['farmaciaId']);const pharmacy=v.entero(body.farmaciaId);id=v.entero(id);solicitudesDisponibles();const result=await repo.asignar(user.id,id,pharmacy);if(result.destinatarios.length&&notify)try{await notify(result.destinatarios);}catch{}return {solicitudId:id,farmaciaId:pharmacy};},
         estadisticas(user,q){const period=v.periodo(q);available();return repo.estadisticas(user.id,period);},
         permisos(user,q){v.objeto(q,[]);catalogoDisponible();return catalogo.permisos(user.id);},

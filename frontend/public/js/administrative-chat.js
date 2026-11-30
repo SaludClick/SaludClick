@@ -6,6 +6,7 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
     const date=value=>value?new Date(value).toLocaleString('es-CO',{dateStyle:'medium',timeStyle:'short'}):'';
     const stateNames={ABIERTA:'Pendiente',EN_ATENCION:'En atención',RESUELTA:'Atendida',CERRADA:'Cerrada'};
     const drafts=new Map(),messages=new Map(),requests=new Map();
+    const renderedIdentity=new WeakMap();
     let generation=0,selected=null,detailVersion=0,listVersion=0,items=[],page=1,total=0,filters={},refreshing=false,refreshAgain=false,sending=false,administrators=[],reading=false,hasOlder=false,readMarker='';
     const active=()=>!!$('administrativeChat');
     const closed=c=>['RESUELTA','CERRADA'].includes(c?.estado);
@@ -61,6 +62,7 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
       $('chatThread').innerHTML=`<header class="ac-thread-header"><button id="chatBack" type="button" class="ac-back" aria-label="Volver a conversaciones">‹</button><span class="ac-avatar" aria-hidden="true">${client?'A':esc((selected.cliente_nombre||'C').slice(0,1))}</span><div class="ac-thread-identity"><h2 id="chatTitle"></h2><p id="chatState"></p></div><button id="chatClose" type="button"></button></header>
         ${!client?`<div class="ac-management"><label>Responsable<select id="chatResponsible"><option value="">Sin asignar</option>${administrators.map(a=>`<option value="${a.id}">${esc(a.nombre)} ${esc(a.apellido)}</option>`).join('')}</select></label><button type="button" id="chatAssign">Asignar</button><button type="button" id="chatResolve">Marcar atendida</button></div>`:''}
         <div class="ac-history-tools"><button type="button" id="chatOlder">Ver mensajes anteriores</button><span id="chatThreadStatus" role="status"></span></div>
+        ${!client?'<section id="chatIdentity" class="ac-composer ac-identity" aria-label="Solicitud de activación" hidden></section>':''}
         <div id="chatLog" class="ac-log" role="log" aria-label="Mensajes administrativos en orden cronológico" aria-live="polite"></div>
         <form id="chatComposer" class="ac-composer"><label for="chatReply">Mensaje para ${client?'Administración':'el cliente'}</label><div><textarea id="chatReply" name="contenido" maxlength="2000" required rows="2" placeholder="Escribe un mensaje administrativo…"></textarea><button type="submit" id="chatSend" class="ad-primary">Enviar <span aria-hidden="true">↗</span></button></div><small id="chatComposerHint">No compartas contraseñas ni información clínica.</small></form>`;
       $('chatReply').value=drafts.get(id)||'';
@@ -75,6 +77,7 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
     }
     function paintThread(r,initial=false){
       selected=r.caso;
+      if(!client)paintIdentity(r.solicitud_identidad);
       $('chatTitle').textContent=client?'Administración SaludClick':`${selected.cliente_nombre} ${selected.cliente_apellido}`;
       $('chatState').textContent=`${stateNames[selected.estado]} · Inicio ${date(selected.created_at)}`;
       const isClosed=closed(selected);
@@ -86,6 +89,52 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
       $('chatComposerHint').textContent=isClosed?'La conversación está cerrada. Puedes reabrirla para continuar.':'Enter para enviar · Mayús+Enter para una nueva línea. No compartas datos clínicos.';
       $('chatOlder').hidden=!hasOlder;
       paintMessages(initial);
+    }
+    function paintIdentity(request){
+      const panel=$('chatIdentity');
+      const fingerprint=JSON.stringify(request??null);
+      if(renderedIdentity.get(panel)===fingerprint)return;
+      renderedIdentity.set(panel,fingerprint);
+      panel.hidden=!request;
+      if(!request){panel.replaceChildren();return;}
+      const {datos,nombre_pdf,estado,motivo,validado_por,validado_at}=request;
+      const path='/atenciones/'+selected.id;
+      panel.innerHTML=`<details open><summary>Solicitud de activación · ${esc(estado)}</summary>
+        <p>${esc(datos.nombre)} ${esc(datos.apellido)} · ${esc(datos.correo)} · ${esc(datos.tipo_alta)}</p>
+        ${datos.cedula?`<p>${esc(datos.tipo_documento)} ${esc(datos.cedula)}</p>`:''}
+        <p>${esc(nombre_pdf)}</p><div>
+        <button type="button" data-file="preview">Ver documento</button>
+        <button type="button" data-file="download">Descargar</button></div>
+        ${validado_at?`<p>Validada por ${esc(administrators.find(a=>a.id===validado_por)?.nombre??validado_por)} · ${esc(date(validado_at))}</p>`:''}
+        ${motivo?`<p>Motivo: ${esc(motivo)}</p>`:''}
+        ${estado==='PENDIENTE'?'<form class="ac-composer"><label for="chatIdentityReason">Motivo del rechazo</label><div><textarea id="chatIdentityReason" name="motivo" maxlength="500" rows="2"></textarea></div><div><button type="submit" name="decision" value="APROBADA">Aprobar y activar cuenta</button><button type="submit" name="decision" value="RECHAZADA">Rechazar</button></div></form>':''}
+        </details>`;
+      for(const button of panel.querySelectorAll('[data-file]'))button.addEventListener('click',()=>task(async()=>{
+        const preview=button.dataset.file==='preview';
+        const tab=preview?window.open('about:blank','_blank'):null;
+        if(preview&&!tab)throw new Error('Permite ventanas emergentes para visualizar el PDF.');
+        if(tab)tab.opener=null;
+        try{
+          const blob=await api(path+'/documento-identidad',{},'blob');
+          const url=URL.createObjectURL(preview?new Blob([blob],{type:'application/pdf'}):blob);
+          if(tab)tab.location.replace(url);
+          else {const link=document.createElement('a');link.href=url;link.download=nombre_pdf;link.click();}
+          setTimeout(()=>URL.revokeObjectURL(url),60000);
+        }catch(error){tab?.close();throw error;}
+      },button));
+      panel.querySelector('form')?.addEventListener('submit',event=>{
+        event.preventDefault();
+        const decision=event.submitter?.value;
+        if(!decision)return;
+        const motivo=event.currentTarget.elements.motivo.value.trim();
+        if(decision==='RECHAZADA'&&!motivo){notice('Indica el motivo del rechazo.',true);return;}
+        if(!window.confirm(decision==='APROBADA'?'¿Aprobar la solicitud de activación?':'¿Rechazar la solicitud de activación?'))return;
+        task(async()=>{
+          const response=await mutate(path,{decision,motivo},'PATCH');
+          notice(response.invitacion==='PENDIENTE'?'Solicitud aprobada. El correo de activación quedó pendiente de envío.':'Validación guardada.');
+          await refresh();
+        },event.submitter);
+      });
     }
     function paintMessages(forceBottom=false){
       const log=$('chatLog');if(!log)return;

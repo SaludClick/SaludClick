@@ -8,6 +8,7 @@ const { PGlite } = require("@electric-sql/pglite");
 const { Pool } = require("pg");
 const express = require("express");
 const jwt = require("jsonwebtoken");
+const { PDFDocument } = require("pdf-lib");
 const { createDispensacion } = require("../src/services/dispensacion.service");
 const { createRouter } = require("../src/routes/dispensacion.routes");
 
@@ -27,7 +28,7 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
     try {
         await db.exec(`
             CREATE TYPE "EstadoUsuario" AS ENUM ('ACTIVO','INACTIVO');
-            CREATE TABLE usuarios (id int PRIMARY KEY, rol_id int, estado "EstadoUsuario" DEFAULT 'ACTIVO',
+            CREATE TABLE usuarios (id int PRIMARY KEY, rol_id int, estado "EstadoUsuario" DEFAULT 'ACTIVO', nombre text, apellido text,
                 correo text, password text, correo_verificado_at timestamptz, alta_diferenciada boolean DEFAULT false);
             CREATE TABLE ips_entidades (id varchar(80) PRIMARY KEY, nombre text, nit text, activa boolean);
             CREATE TABLE eps_entidades (id text PRIMARY KEY, activa boolean);
@@ -37,8 +38,8 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
             CREATE TABLE farmacia_sesiones (usuario_id int PRIMARY KEY, revocadas_at timestamptz);
             CREATE TABLE solicitudes (id int PRIMARY KEY, usuario_id int, estado text, tipo_entrega text,direccion text);
             CREATE TABLE detalle_solicitud (solicitud_id int, medicamento_id int, cantidad int);
-            CREATE TABLE medicamentos (id int PRIMARY KEY, stock int);
-            CREATE TABLE farmacia_asignaciones (solicitud_id int, activa boolean);
+            CREATE TABLE medicamentos (id int PRIMARY KEY, stock int, nombre text, requiere_formula boolean, estado text);
+            CREATE TABLE farmacia_asignaciones (solicitud_id int, activa boolean, farmacia_id int);
             CREATE TABLE afiliado_cuentas_origen (usuario_id int PRIMARY KEY, eps_id text);
             INSERT INTO usuarios (id,rol_id) VALUES (1,1),(2,2),(3,3),(4,4),(5,5),(6,4),(7,3),(8,2);
             UPDATE usuarios SET estado='INACTIVO', alta_diferenciada=true, correo_verificado_at=now() WHERE id=5;
@@ -47,10 +48,11 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
             INSERT INTO afiliado_cuentas_origen VALUES (2,'EPS-x');
             INSERT INTO solicitudes VALUES (10,2,'PENDIENTE','DOMICILIO','Dirección ficticia'), (11,2,'PENDIENTE','RECOGER',null);
             INSERT INTO detalle_solicitud VALUES (10,23,9),(11,23,4);
-            INSERT INTO medicamentos VALUES (23,40);
+            INSERT INTO medicamentos VALUES (23,40,'Medicamento ficticio',false,'DISPONIBLE');
         `);
         for (const migration of ["20261117180000_farmacia_inventario_propio", "20261123235000_revocacion_sesiones",
-            "20261124000000_dispensacion_etapas", "20261124010000_stock_dispensacion", "20261125000000_adjuntos_visita"]) {
+            "20261124000000_dispensacion_etapas", "20261124010000_stock_dispensacion", "20261125000000_adjuntos_visita",
+            "20261128010000_solicitud_solo_formula", "20261128020000_dispensacion_autorizacion_pdf"]) {
             await db.exec(readFileSync(resolve(__dirname, "../prisma/migrations", migration, "migration.sql"), "utf8"));
         }
         await db.exec("INSERT INTO farmacia_existencias (farmacia_id,medicamento_id,cantidad) VALUES (3,23,3)");
@@ -82,7 +84,7 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
         assert.deepEqual(await step(1, 10, "ASIGNAR", { farmacia_id: 3 }),
             { solicitud_id: 10, estado: "ASIGNADA", farmacia_id: 3 });
         await assert.rejects(db.exec("UPDATE solicitudes SET estado='ENTREGADA' WHERE id=10"), { code: "23514" });
-        await assert.rejects(db.exec("INSERT INTO farmacia_asignaciones VALUES (10,true)"), { code: "23514" });
+        await assert.rejects(db.exec("INSERT INTO farmacia_asignaciones(solicitud_id,activa) VALUES (10,true)"), { code: "23514" });
         await assert.rejects(step(7, 10, "PREPARAR", { cantidades: { 23: 4 } }), { status: 403 });
         await assert.rejects(step(3, 10, "PREPARAR", { cantidades: { 23: 5 } }), { status: 409 });
         const preparar = () => step(3, 10, "PREPARAR", { cantidades: { 23: 4 } });
@@ -94,9 +96,11 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
         assert.deepEqual(await stock(), { cantidad: 9, reservado: 4 });
         let { visita_id } = await asignar();
         const visits = await operations.misVisitas(await actor(5));
-        assert.deepEqual(Object.keys(visits[0]).sort(), ["adjuntos", "direccion", "iniciada", "solicitud_id", "vence_at", "visita_id"]);
+        assert.deepEqual(visits[0].medicamentos, [{ nombre: "Medicamento ficticio", cantidad: 4 }]);
         await step(5, 10, "INICIAR_VISITA", { visita_id });
-        const pdf = Buffer.from("%PDF-1.4\nDocumento ficticio\n%%EOF\n");
+        const document = await PDFDocument.create();
+        document.addPage();
+        const pdf = Buffer.from(await document.save());
         const adjunto = { visita_id, nombre: "visita.pdf", contenido: pdf.toString("base64") };
         const courier = await actor(5);
         const patient = await actor(2);
@@ -123,7 +127,7 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
         assert.deepEqual(signed, { solicitud_id: 10, estado: "EN_REPARTO", visita_id });
         await step(8, 10, "FIRMAR", signature, signatureKey);
         const deliveryKey = randomUUID();
-        const delivery = { visita_id, resultado: "ENTREGADA" };
+        const delivery = { visita_id, resultado: "ENTREGADA", comprobante: { nombre: adjunto.nombre, contenido: adjunto.contenido } };
         if (native) {
             const attempts = await Promise.allSettled([
                 step(5, 10, "RESULTADO_VISITA", delivery, deliveryKey),
@@ -137,7 +141,7 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
         const actualKey = (await db.query("SELECT clave FROM farmacia_stock_eventos WHERE solicitud_id=10 AND tipo='ENTREGA'")).rows[0].clave;
         await step(5, 10, "RESULTADO_VISITA", delivery, actualKey);
         assert.deepEqual(await stock(), { cantidad: 5, reservado: 0 });
-        await assert.rejects(step(5, 10, "RESULTADO_VISITA", { ...delivery, resultado: "DEVOLUCION" }, deliveryKey), { status: 409 });
+        await assert.rejects(step(5, 10, "RESULTADO_VISITA", { visita_id, resultado: "DEVOLUCION" }, deliveryKey), { status: 409 });
         const saved = (await db.query("SELECT estado,saldo,etapa_indice,saldo_etapa FROM dispensaciones_etapas WHERE solicitud_id=10")).rows[0];
         assert.deepEqual(saved, { estado: "PARCIAL", saldo: { 23: 5 }, etapa_indice: 1, saldo_etapa: { 23: 5 } });
         const copies = await operations.documentos(await actor(2), 10, true);
@@ -150,6 +154,7 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
         ({ visita_id } = await asignar());
         await step(5, 10, "INICIAR_VISITA", { visita_id });
         await step(2, 10, "FIRMAR", { ...signature, visita_id });
+        await operations.adjuntarVisita(await actor(5), 10, { ...adjunto, visita_id });
         const reconciliacion = { visita_id, referencia: "verificación ficticia de recepción" };
         await assert.rejects(step(7, 10, "CONCILIAR_VISITA", reconciliacion), { status: 403 });
         await assert.rejects(step(3, 10, "CONCILIAR_VISITA", reconciliacion), { status: 409 });

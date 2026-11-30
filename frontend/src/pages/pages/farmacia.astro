@@ -1,48 +1,85 @@
 ---
 import FarmaciaLayout from '../../layouts/FarmaciaLayout.astro';
 const indicadores = [
+  ['formulasRecibidas', 'Fórmulas recibidas', 'fa-file-medical', 'Fórmulas compartidas en el periodo'],
+  ['autorizacionesIps', 'Autorizaciones IPS', 'fa-file-circle-check', 'Solicitudes con autorización PDF registrada'],
+  ['pedidosPorPreparar', 'Pedidos por preparar', 'fa-box-open', 'Solicitudes aprobadas o en preparación'],
+  ['solicitudesCompletadas', 'Entregas completadas', 'fa-truck', 'Entregas confirmadas en el periodo'],
   ['solicitudesRecibidas', 'Solicitudes recibidas', 'fa-inbox', 'En el periodo seleccionado'],
-  ['solicitudesCompletadas', 'Solicitudes entregadas', 'fa-clipboard-check', 'Entregas confirmadas en el periodo'],
-  ['medicamentosDisponibles', 'Medicamentos disponibles', 'fa-capsules', 'Referencias con stock propio libre'],
-  ['usuariosVinculados', 'Usuarios vinculados', 'fa-user-group', 'Afiliados activos de la EPS vinculada']
+  ['despachosActivos', 'Despachos activos', 'fa-truck', 'Pedidos en reparto'],
+  ['usuariosVinculados', 'Usuarios vinculados', 'fa-user-group', 'Afiliados activos de la IPS vinculada']
 ];
 ---
-<FarmaciaLayout modulo="dashboard" titulo="Panel de control" descripcion="Resumen de tu farmacia.">
-  <p><a class="btn-outline" href="/pages/dispensacion.html">Gestionar dispensación</a></p>
+<FarmaciaLayout modulo="dashboard" titulo="Panel de farmacia" descripcion="Solicitudes, dispensación e inventario.">
+  <Fragment slot="head"><link rel="stylesheet" href="/css/farmacia-dashboard.css" /></Fragment>
+  <div class="sc-farmacia-dashboard">
+  <header class="sc-farmacia-banner" aria-labelledby="farmaciaResumenTitle">
+    <span class="sc-farmacia-banner-icon"><i class="fa-solid fa-prescription-bottle-medical" aria-hidden="true"></i></span>
+    <div>
+      <h2 id="farmaciaResumenTitle">Resumen operativo</h2>
+      <p>Estado general de fórmulas, autorizaciones, pedidos y entregas.</p>
+    </div>
+    <i class="fa-solid fa-heart-pulse sc-farmacia-pulse" aria-hidden="true"></i>
+  </header>
   <section id="panelFarmacia" aria-label="Indicadores de Farmacia">
-    <form id="farmaciaDashboardPeriodo" class="farmacia-filters">
-      <label for="farmaciaDashboardDesde">Desde<input id="farmaciaDashboardDesde" type="date" required /></label>
-      <label for="farmaciaDashboardHasta">Hasta<input id="farmaciaDashboardHasta" type="date" required /></label>
-      <button type="submit">Aplicar periodo</button>
-    </form>
-    <div class="farmacia-dashboard-metrics" aria-busy="true" id="farmaciaDashboardMetrics">
-      {indicadores.map(([key,label,icon,caption]) => (
-        <article class="farmacia-metric">
+    <div class="farmacia-dashboard-metrics sc-farmacia-metrics" aria-busy="true" id="farmaciaDashboardMetrics">
+      {indicadores.slice(0, 4).map(([key,label,icon,caption], index) => (
+        <article class:list={['farmacia-metric', `sc-farmacia-tone-${index % 4}`]}>
           <span class="farmacia-metric-icon"><i class={`fa-solid ${icon}`} aria-hidden="true"></i></span>
           <span>{label}</span>
           <strong data-dashboard-metric={key}>—</strong>
           <span class="farmacia-metric-unavailable" hidden>No disponible</span>
           <small>{caption}</small>
-          {key === 'solicitudesRecibidas' && <small id="farmaciaDashboardTrend" class="farmacia-dashboard-trend" hidden></small>}
         </article>
       ))}
     </div>
+    <div class="sc-farmacia-charts">
+          <section class="farmacia-dashboard-card" aria-labelledby="farmaciaEstadosTitle">
+            <h2 id="farmaciaEstadosTitle"><i class="fa-solid fa-chart-pie" aria-hidden="true"></i> Estado de solicitudes</h2>
+            <p>Distribución en el periodo seleccionado</p>
+            <div id="farmaciaDashboardEstados" class="farmacia-dashboard-visual" aria-live="polite"></div>
+          </section>
+          <section class="farmacia-dashboard-card" aria-labelledby="farmaciaMonthlyTitle">
+            <h2 id="farmaciaMonthlyTitle"><i class="fa-solid fa-chart-column" aria-hidden="true"></i> Tendencia de dispensación</h2>
+            <p>Solicitudes pendientes y entregas confirmadas por mes</p>
+            <div id="farmaciaDashboardMensual" class="farmacia-monthly-chart" aria-live="polite"></div>
+          </section>
+    </div>
+  </section>
+  <div class="sc-farmacia-lower">
+  <section class="farmacia-dashboard-card" aria-labelledby="farmaciaLowStockTitle"><div class="farmacia-section-heading"><h2 id="farmaciaLowStockTitle"><i class="fa-solid fa-boxes-stacked" aria-hidden="true"></i> Inventario</h2><a href="/pages/farmacia-inventario.html?disponibilidad=bajos">Revisar inventario</a></div><div class="sc-farmacia-stock-metrics">
+    {[
+      ['disponibles', 'Con stock libre', 'fa-boxes-stacked'],
+      ['bajos', 'Con stock bajo', 'fa-triangle-exclamation'],
+      ['agotados', 'Agotados', 'fa-circle-exclamation']
+    ].map(([key, label, icon]) => (
+      <div><i class={`fa-solid ${icon}`} aria-hidden="true"></i><strong data-stock-metric={key}>—</strong><span>{label}</span></div>
+    ))}
+  </div>
+  <details><summary>Alertas de existencias bajas</summary><p>Saldo actual propio. Aviso orientativo: 1–5 unidades libres.</p><div id="farmaciaDashboardStock" role="status" aria-live="polite"></div></details></section>
+  <section class="farmacia-dashboard-card" aria-labelledby="farmaciaActividadTitle"><div class="farmacia-section-heading"><h2 id="farmaciaActividadTitle"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Actividad reciente</h2><a href="/pages/farmacia-solicitudes.html">Consultar solicitudes</a></div><div id="farmaciaDashboardActividad"></div></section>
+  </div>
+  <div class="sc-farmacia-feedback">
     <p id="farmaciaDashboardOrdersStatus" role="status" aria-live="polite">Consultando estadísticas autorizadas…</p>
     <button id="retryFarmaciaStats" type="button" hidden>Reintentar indicadores</button>
-  </section>
-  <div class="farmacia-dashboard-overview">
-    <section class="farmacia-dashboard-card" aria-labelledby="farmaciaEvolucionTitle">
-      <h2 id="farmaciaEvolucionTitle">Evolución de solicitudes</h2>
-      <p>12 meses hasta la fecha seleccionada</p>
-      <div id="farmaciaDashboardEvolucion" class="farmacia-dashboard-visual" aria-live="polite"></div>
-    </section>
-    <section class="farmacia-dashboard-card" aria-labelledby="farmaciaEstadosTitle">
-      <h2 id="farmaciaEstadosTitle">Solicitudes por estado</h2>
-      <p>Distribución en el periodo seleccionado</p>
-      <div id="farmaciaDashboardEstados" class="farmacia-dashboard-visual" aria-live="polite"></div>
-    </section>
   </div>
-  <section class="farmacia-dashboard-card farmacia-dashboard-featured" aria-labelledby="farmaciaDestacadosTitle">
+  <div class="sc-farmacia-tools">
+    <div>
+      <div class="sc-farmacia-shortcuts" role="group" aria-label="Accesos de farmacia">
+        <a href="/pages/farmacia-solicitudes.html"><i class="fa-solid fa-inbox" aria-hidden="true"></i> Solicitudes y fórmulas</a>
+        <a href="/pages/dispensacion.html"><i class="fa-solid fa-truck" aria-hidden="true"></i> Autorizaciones y despachos</a>
+        <a href="/pages/farmacia-solicitudes.html#historialEntregas"><i class="fa-solid fa-file-pdf" aria-hidden="true"></i> Historial de entregas</a>
+      </div>
+    </div>
+    <details class="sc-farmacia-period"><summary>Periodo de consulta</summary>
+    <form id="farmaciaDashboardPeriodo" class="farmacia-filters">
+      <label for="farmaciaDashboardDesde">Desde<input id="farmaciaDashboardDesde" type="date" required /></label>
+      <label for="farmaciaDashboardHasta">Hasta<input id="farmaciaDashboardHasta" type="date" required /></label>
+      <button type="submit">Aplicar periodo</button>
+    </form>
+    </details>
+  </div>
+  <section class="farmacia-dashboard-card" aria-labelledby="farmaciaDestacadosTitle">
     <div class="farmacia-section-heading">
       <h2 id="farmaciaDestacadosTitle">Medicamentos destacados</h2>
       <a href="/pages/farmacia-inventario.html">Ver inventario</a>
@@ -56,21 +93,24 @@ const indicadores = [
   </section>
   <details class="farmacia-dashboard-card farmacia-dashboard-featured">
     <summary>Ver más detalles de la operación</summary>
+    <div class="farmacia-dashboard-metrics sc-farmacia-secondary">
+      {indicadores.slice(4).map(([key,label,icon,caption], index) => <article class:list={['farmacia-metric', `sc-farmacia-tone-${index}`]}><span class="farmacia-metric-icon"><i class={`fa-solid ${icon}`} aria-hidden="true"></i></span><span>{label}</span><strong data-dashboard-metric={key}>—</strong><span class="farmacia-metric-unavailable" hidden>No disponible</span><small>{caption}</small>{key === 'solicitudesRecibidas' && <small id="farmaciaDashboardTrend" class="farmacia-dashboard-trend" hidden></small>}</article>)}
+    </div>
     <p class="farmacia-completed-summary">
       Solicitudes pendientes: <strong data-dashboard-metric="solicitudesPendientes">—</strong>
       · Pacientes atendidos: <strong data-dashboard-metric="pacientesAtendidos">—</strong>
       · Medicamentos entregados: <strong data-dashboard-metric="medicamentosEntregados">—</strong>
     </p>
-    <section aria-labelledby="farmaciaMonthlyTitle">
-      <div class="farmacia-section-heading"><h2 id="farmaciaMonthlyTitle">Pendientes y completadas</h2><p>Pendientes por fecha de solicitud y completadas por fecha de entrega confirmada.</p></div>
-      <div id="farmaciaDashboardMensual" class="farmacia-monthly-chart" aria-live="polite"></div>
+    <section aria-labelledby="farmaciaEvolucionTitle">
+      <h2 id="farmaciaEvolucionTitle">Evolución de solicitudes</h2>
+      <p>12 meses hasta la fecha seleccionada</p>
+      <div id="farmaciaDashboardEvolucion" class="farmacia-dashboard-visual" aria-live="polite"></div>
     </section>
     <div class="farmacia-dashboard-charts">
       {[['meses','Solicitudes por mes'],['pacientes','Evolución de pacientes atendidos'],['medicamentos','Medicamentos más solicitados']].map(([key,label]) => <section aria-labelledby={`chart-${key}`}><h2 id={`chart-${key}`}>{label}</h2><div data-dashboard-chart={key} class="farmacia-chart"></div></section>)}
     </div>
-    <section aria-labelledby="farmaciaLowStockTitle"><div class="farmacia-section-heading"><h2 id="farmaciaLowStockTitle">Alertas de existencias bajas</h2><a href="/pages/farmacia-inventario.html?disponibilidad=bajos">Revisar inventario</a></div><p>Saldo actual propio. Aviso orientativo: 1–5 unidades libres.</p><div id="farmaciaDashboardStock" role="status" aria-live="polite"></div></section>
-    <section aria-labelledby="farmaciaActividadTitle"><div class="farmacia-section-heading"><h2 id="farmaciaActividadTitle">Actividad reciente</h2><a href="/pages/farmacia-solicitudes.html">Consultar solicitudes</a></div><div id="farmaciaDashboardActividad"></div></section>
   </details>
-  <section id="integracionEPS" data-eps-integration class="card admin-dashboard-card"><h2>Integracion EPS</h2></section>
+  <section id="integracionEPS" data-eps-integration class="card admin-dashboard-card"><h2>Integracion IPS</h2></section>
+  </div>
   <script is:inline type="module" src="/js/eps-integracion.js"></script>
 </FarmaciaLayout>

@@ -56,10 +56,10 @@ test("demo PostgreSQL: acceso por rol, entrega, conciliación y flujo operativo 
         };
 
         await signIn("domiciliario@gmail.com", "/pages/domiciliario.html");
-        await until(() => evaluate("document.querySelectorAll('#visitas article').length >= 2"));
+        await until(() => evaluate("document.querySelectorAll('#visitasAsignadas article').length >= 2"));
         await width(390);
-        await evaluate("document.querySelector('#visitas article button').click()");
-        await until(() => evaluate("!!document.querySelector('#visitas article select')"));
+        await evaluate("document.querySelector('#visitasAsignadas article button').click()");
+        await until(() => evaluate("!!document.querySelector('#visitasEnCamino article select')"));
 
         const visits = await get("/api/dispensacion/mis-visitas", courier);
         const normal = visits.find(visit => visit.solicitud_id === 1);
@@ -74,7 +74,12 @@ test("demo PostgreSQL: acceso por rol, entrega, conciliación y flujo operativo 
         await until(() => evaluate("document.querySelector('#copiasEntrega')?.hidden === false"));
         assert.equal((await get("/api/dispensacion/solicitudes/1/constancias", patient)).length, 2);
         assert.equal(docs.visita_id, normal.visita_id);
-        const delivery = { visita_id: normal.visita_id, resultado: "ENTREGADA" };
+        const PDFDocument = require("pdf-lib").PDFDocument;
+        const evidenceDocument = await PDFDocument.create();
+        evidenceDocument.addPage();
+        const evidencePdf = Buffer.from(await evidenceDocument.save());
+        const delivery = { visita_id: normal.visita_id, resultado: "ENTREGADA",
+            comprobante: { nombre: "comprobante-demo.pdf", contenido: evidencePdf.toString("base64") } };
         const key = randomUUID();
         const closed = await step(1, "RESULTADO_VISITA", delivery, courier, key);
         assert.deepEqual(await step(1, "RESULTADO_VISITA", delivery, courier, key), closed);
@@ -83,6 +88,8 @@ test("demo PostgreSQL: acceso por rol, entrega, conciliación y flujo operativo 
         await step(2, "INICIAR_VISITA", { visita_id: reviewed.visita_id }, courier);
         const second = await get("/api/dispensacion/solicitudes/2/documentos", patient);
         await step(2, "FIRMAR", { visita_id: second.visita_id, version: second.version, tratamiento: true, recepcion: true }, patient);
+        await post("/api/dispensacion/solicitudes/2/adjuntos", { visita_id: reviewed.visita_id,
+            nombre: "conciliacion-demo.pdf", contenido: evidencePdf.toString("base64") }, courier);
         await post("/api/dispensacion/farmacia/personal/6", { perfil: "DOMICILIARIO", activo: false }, pharmacy, undefined, "PUT");
         const revoked = await fetch(base + "/api/dispensacion/mis-visitas", { headers: { Authorization: `Bearer ${courier}` } });
         assert.equal(revoked.status, 401);
@@ -135,7 +142,7 @@ test("demo PostgreSQL: acceso por rol, entrega, conciliación y flujo operativo 
         await fill("domiciliario_id", 6); await submit(); await saved();
         assert.equal((await get("/api/dispensacion/solicitudes/3", pharmacy)).estado, "EN_REPARTO");
         await signIn("domiciliario@gmail.com", "/pages/domiciliario.html");
-        await until(() => evaluate("document.querySelector('#visitas').textContent.includes('Solicitud 3')"));
+        await until(() => evaluate("document.querySelector('#visitas').textContent.includes('Entrega #3')"));
     } finally {
         await browser.cerrar();
     }

@@ -44,7 +44,7 @@ if (checkAuthGuard()) {
             const nombre = document.getElementById("epsUserName");
             const cerrarSesion = document.getElementById("logout");
 
-            if (nombre) nombre.textContent = usuario.nombre || "EPS";
+            if (nombre) nombre.textContent = usuario.nombre || "IPS";
             cerrarSesion?.addEventListener("click", logout);
         });
     }

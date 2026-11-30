@@ -6,6 +6,8 @@ export function useAdministrativeConversation(visible=true){
     const [messages,setMessages]=useState([]),[conversation,setConversation]=useState(null),[error,setError]=useState('');
     const [sending,setSending]=useState(false),[connected,setConnected]=useState(false),[hasOlder,setHasOlder]=useState(false),[pendingContent,setPendingContent]=useState('');
     const [revoked,setRevoked]=useState(false),[revoking,setRevoking]=useState(false);
+    const [identityRequest,setIdentityRequest]=useState(null);
+    const [readyContext,setReadyContext]=useState(null);
     const context=useRef(null),visibleRef=useRef(visible);
     visibleRef.current=visible;
     useEffect(()=>{
@@ -24,11 +26,13 @@ export function useAdministrativeConversation(visible=true){
         return()=>{active=false;for(const event of ['storage','focus','pageshow'])window.removeEventListener(event,read);};
     },[]);
     useEffect(()=>{
-        setMessages([]);setConversation(null);setError('');setConnected(false);setSending(false);setHasOlder(false);setPendingContent('');setRevoked(false);setRevoking(false);
+        setMessages([]);setConversation(null);setError('');setConnected(false);setSending(false);setHasOlder(false);setPendingContent('');setRevoked(false);setRevoking(false);setIdentityRequest(null);
         if(!identity?.enabled){context.current=null;return;}
         let active=true,socket,connecting=false;
         const key=`saludclick_admin_pending_v1:${identity.visitor?identity.visitorToken:identity.id}`;
-        const ctx={identity,key,map:new Map(),caseId:null,pending:null,sending:false,syncing:false,resync:false,readMarker:'',initialized:false,older:false,revoked:false,revoking:false,socket:null,revoke:async()=>false};
+        /** @type {(request: unknown, key: string) => Promise<unknown>} */
+        const sendIdentityPlaceholder = async () => false;
+        const ctx={identity,key,map:new Map(),caseId:null,pending:null,sending:false,syncing:false,resync:false,readMarker:'',initialized:false,older:false,revoked:false,revoking:false,socket:null,revoke:async()=>false,sendIdentity:sendIdentityPlaceholder};
         context.current=ctx;
         try{const pending=JSON.parse(sessionStorage.getItem(key)||'null');if(pending&&typeof pending.content==='string'&&pending.content.length<=2000&&typeof pending.key==='string'){ctx.pending=pending;setPendingContent(pending.content);}}catch{/* A draft can still be retained in memory when storage is unavailable. */}
         const current=()=>active&&context.current===ctx;
@@ -38,6 +42,7 @@ export function useAdministrativeConversation(visible=true){
             try{
                 const data=await identity.api.apiFetch('/api/administrativo/'+(identity.visitor?'visitante/conversacion':ctx.caseId?'atenciones/'+ctx.caseId:'conversacion'));
                 if(!current()||ctx.revoked)return;
+                if(data.caso||!ctx.caseId)setIdentityRequest(data.solicitud_identidad??null);
                 if(data.caso){ctx.caseId=data.caso.id;setConversation(data.caso);if(identity.visitor&&!socket&&!connecting){connecting=true;connectAdministrative(()=>ctx.sync(),value=>{if(current())setConnected(value);},identity.visitorToken).then(value=>{connecting=false;if(!current()||ctx.revoked)value?.disconnect();else{socket=value;ctx.socket=value;}});}}
                 for(const message of data.mensajes||[])ctx.map.set(message.id,message);
                 if(!ctx.initialized){ctx.older=!!data.hayAnteriores;setHasOlder(ctx.older);ctx.initialized=true;}paint();
@@ -50,12 +55,31 @@ export function useAdministrativeConversation(visible=true){
             }catch(e){if(current())setError(e.message);}
             finally{ctx.syncing=false;if(ctx.resync&&current()){ctx.resync=false;await ctx.sync();}}
         };
+        const messagePath=identity.visitor?'/api/administrativo/visitante/mensajes':'/api/administrativo/vitalix/mensajes';
+        ctx.sendIdentity=async(request,key)=>{
+            if(!current()||ctx.revoked||ctx.sending)return false;
+            ctx.sending=true;setSending(true);
+            try{
+                const data=await identity.api.apiFetch(messagePath,{method:'POST',body:JSON.stringify({
+                    contenido:'Solicitud de activación',idempotency_key:key,solicitud_identidad:request
+                })});
+                if(!current()||ctx.revoked)return false;
+                ctx.caseId=data.caso.id;setConversation(data.caso);
+                setIdentityRequest(data.solicitud_identidad);
+                if(data.mensaje){
+                    ctx.map.set(data.mensaje.id,{...data.mensaje,nombre:identity.visitor?'Visitante':identity.name,rol_id:identity.visitor?0:2});
+                    paint();
+                }
+                await ctx.sync();
+                return data;
+            }finally{ctx.sending=false;if(current())setSending(false);}
+        };
         ctx.send=async(content)=>{
             if(!current()||ctx.revoked||ctx.sending)return false;ctx.sending=true;setSending(true);setError('');
             const pending=ctx.pending?.content===content?ctx.pending:{key:newMessageKey(),content};ctx.pending=pending;setPendingContent(pending.content);
             try{sessionStorage.setItem(key,JSON.stringify(pending));}catch{/* The same request key remains available in memory. */}
             try{
-                const data=await identity.api.apiFetch(identity.visitor?'/api/administrativo/visitante/mensajes':'/api/administrativo/vitalix/mensajes',{method:'POST',body:JSON.stringify({contenido:content,idempotency_key:pending.key})});
+                const data=await identity.api.apiFetch(messagePath,{method:'POST',body:JSON.stringify({contenido:content,idempotency_key:pending.key})});
                 if(!current()||ctx.revoked)return false;
                 ctx.caseId=data.caso.id;setConversation(data.caso);
                 ctx.map.set(data.mensaje.id,{...data.mensaje,nombre:identity.visitor?'Visitante':identity.name,rol_id:identity.visitor?0:2});paint();
@@ -70,7 +94,7 @@ export function useAdministrativeConversation(visible=true){
             try{
                 await identity.api.apiFetch('/api/administrativo/visitante/revocar',{method:'POST',body:JSON.stringify({})});
                 if(!current())return false;
-                ctx.revoked=true;ctx.socket?.disconnect();clearVisitorSession(identity.visitorToken);
+                ctx.revoked=true;ctx.socket?.disconnect();clearVisitorSession(identity.visitorToken);setIdentityRequest(null);
                 setRevoked(true);setConnected(false);setError('');return true;
             }catch(error){if(current())setError(error.message);return false;}
             finally{ctx.revoking=false;if(current())setRevoking(false);}
@@ -83,11 +107,12 @@ export function useAdministrativeConversation(visible=true){
             }catch(e){if(current())setError(e.message);}
         };
         ctx.sync();
+        setReadyContext(identity);
         if(!identity.visitor)connectAdministrative(()=>ctx.sync(),value=>{if(current())setConnected(value);}).then(value=>{if(!current())value?.disconnect();else socket=value;});
         const timer=setInterval(()=>{if(!document.hidden)ctx.sync();},5000);
         const focus=()=>{if(!document.hidden)ctx.sync();};document.addEventListener('visibilitychange',focus);
         return()=>{active=false;clearInterval(timer);socket?.disconnect();document.removeEventListener('visibilitychange',focus);if(context.current===ctx)context.current=null;};
     },[identity]);
     useEffect(()=>{if(visible)context.current?.sync?.();},[visible]);
-    return {eligible:!!identity?.enabled,enabled:!!identity?.enabled&&!!(conversation||pendingContent||sending),operational:context.current?.identity.signature===identity?.signature&&!!context.current?.send&&!context.current?.revoked,checking,messages,conversation,error,sending,connected,hasOlder,pendingContent,userId:identity?.visitor?null:identity?.id,visitor:!!identity?.visitor,revoked,revoking,revoke:()=>context.current?.revoke?.()??Promise.resolve(false),send:content=>context.current?.send(content)??Promise.resolve(false),sync:()=>context.current?.sync?.(),loadOlder:()=>context.current?.loadOlder?.()};
+    return {eligible:!!identity?.enabled,enabled:!!identity?.enabled&&!!(conversation||pendingContent||sending),operational:!!identity?.enabled&&readyContext===identity&&!revoked,checking,messages,conversation,error,sending,connected,hasOlder,pendingContent,identityRequest,userId:identity?.visitor?null:identity?.id,visitor:!!identity?.visitor,revoked,revoking,revoke:()=>context.current?.revoke?.()??Promise.resolve(false),send:content=>context.current?.send(content)??Promise.resolve(false),sendIdentity:(request,key)=>context.current?.sendIdentity(request,key)??Promise.resolve(false),sync:()=>context.current?.sync?.(),loadOlder:()=>context.current?.loadOlder?.()};
 }

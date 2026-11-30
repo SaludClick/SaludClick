@@ -44,7 +44,7 @@ const login = async (req, res) => {
 
 const googleLogin = async (req, res) => {
     try {
-        const { credential, password } = req.body;
+        const { credential } = req.body;
 
         if (!credential) {
             return res.status(400).json({
@@ -53,10 +53,7 @@ const googleLogin = async (req, res) => {
             });
         }
 
-        const respuesta = await authService.googleLogin(
-            credential,
-            password
-        );
+        const respuesta = await authService.googleLogin(credential);
 
         return res.status(200).json(respuesta);
 
@@ -65,7 +62,7 @@ const googleLogin = async (req, res) => {
 
         return res.status(401).json({
             ok: false,
-            mensaje: "No se pudo iniciar sesión con Google"
+            mensaje: "La cuenta de Google no está autorizada o activa."
         });
     }
 };

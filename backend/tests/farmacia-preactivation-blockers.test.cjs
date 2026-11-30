@@ -77,12 +77,13 @@ test('Bloqueos: carga offline exige manifiesto aprobado e íntegro, conserva cla
     assert.throws(()=>preparar(template,sha(template)),/Faltan conteo, actor, farmacia o aprobación documental/);
 });
 
-test('Bloqueos: solo un pago real aprobado permite pasar la condición económica; receta desconocida/requerida sigue cerrada',()=>{
+test('Farmacia no exige pago y deriva receta requerida o indeterminada a revisión clínica',()=>{
     const {operacion}=require('../src/services/farmacia-operacion.rules');
     const pedido={estado:'APROBADA',detalles:[{medicamento:{requiere_formula:false}}]};
-    for(const simulacion of [true,null,undefined,'false'])assert.ok(operacion({...pedido,pagos:[{estado:'APROBADO',simulacion}]}).bloqueos.includes('PAGO_REAL_NO_APROBADO'));
+    assert.equal(operacion(pedido).siguienteEstado,'PREPARANDO');
+    for(const simulacion of [true,null,undefined,'false'])assert.equal(operacion({...pedido,pagos:[{estado:'APROBADO',simulacion}]}).siguienteEstado,'PREPARANDO');
     assert.equal(operacion({...pedido,pagos:[{estado:'APROBADO',simulacion:false}]}).siguienteEstado,'PREPARANDO');
-    for(const requiere_formula of [true,null])assert.equal(operacion({...pedido,detalles:[{medicamento:{requiere_formula}}],pagos:[{estado:'APROBADO',simulacion:false}]}).siguienteEstado,null);
+    for(const requiere_formula of [true,null])assert.deepEqual(operacion({...pedido,detalles:[{medicamento:{requiere_formula}}]}),{bloqueos:['VALIDACION_FARMACEUTICA_PENDIENTE'],siguienteEstado:null});
 });
 
 test('Bloqueos: el importador INVIMA no deduce requisito de receta de nombres, categorías o una columna no autorizada',async()=>{

@@ -28,10 +28,23 @@ function listado(q={}) {
 }
 function transicion(body) {
     objeto(body,['estadoActual','estado','version','clave','recepcion','observaciones']);
-    if (!({APROBADA:'PREPARANDO',PREPARANDO:'LISTA',LISTA:'ENTREGADA'})[body.estadoActual] || ({APROBADA:'PREPARANDO',PREPARANDO:'LISTA',LISTA:'ENTREGADA'})[body.estadoActual]!==body.estado || typeof body.clave!=='string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(body.clave)) throw bad();
+    const {SIGUIENTE:next}=require('../config/farmacia-solicitudes');
+    if (!Object.hasOwn(next,body.estadoActual) || next[body.estadoActual]!==body.estado || typeof body.clave!=='string' || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(body.clave)) throw bad();
     const recepcion=texto(body.recepcion ?? '',500),observaciones=texto(body.observaciones ?? '',500);
     if(body.estado==='ENTREGADA'&&!recepcion)throw bad();
     return {estadoActual:body.estadoActual,estado:body.estado,version:entero(body.version),clave:body.clave.toLowerCase(),recepcion,observaciones};
+}
+function itemsFormula(body) {
+    objeto(body,['items','version','autorizacionConfirmada']);
+    if(body.autorizacionConfirmada!==true||!Array.isArray(body.items)||body.items.length<1||body.items.length>50)throw bad();
+    const items=body.items.map(item=>{
+        objeto(item,['medicamentoId','cantidad']);
+        const cantidad=entero(item.cantidad);
+        if(cantidad>99)throw bad();
+        return {medicamentoId:entero(item.medicamentoId),cantidad};
+    }).sort((a,b)=>a.medicamentoId-b.medicamentoId);
+    if(new Set(items.map(item=>item.medicamentoId)).size!==items.length)throw bad();
+    return {items,version:entero(body.version)};
 }
 function imagen(value) {
     const raw=texto(value,255);if(!raw)return null;
@@ -71,4 +84,4 @@ function periodo(q={}) {
     if(desde>hasta || (Date.parse(hasta)-Date.parse(desde))/86400000>1096)throw bad();
     return {desde,hasta};
 }
-module.exports={texto,entero,objeto,fecha,listado,transicion,imagen,medicamento,periodo};
+module.exports={texto,entero,objeto,fecha,listado,transicion,itemsFormula,imagen,medicamento,periodo};

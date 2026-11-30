@@ -31,6 +31,18 @@ test("HTTP rechaza archivos privados y rutas ambiguas en Express y el servidor a
         assert.equal(page.headers["x-content-type-options"], "nosniff");
         assert.equal(page.headers["x-frame-options"], "SAMEORIGIN");
         assert.match(page.headers["content-security-policy"], /script-src-attr 'none'/);
+        assert.match(page.headers["content-security-policy"], /default-src 'self'/);
+        assert.match(page.headers["content-security-policy"], /script-src 'self'/);
+        assert.doesNotMatch(page.headers["content-security-policy"], /script-src[^;]*'unsafe-inline'/);
+        assert.match(page.headers["content-security-policy"], /accounts\.google\.com/);
+        assert.match(page.headers["content-security-policy"], /www\.google\.com/);
+        assert.match(page.headers["content-security-policy"], /www\.gstatic\.com/);
+        assert.match(page.headers["content-security-policy"], /cdn\.jsdelivr\.net/);
+        assert.match(page.headers["content-security-policy"], /cdnjs\.cloudflare\.com/);
+        assert.match(page.headers["content-security-policy"], /frame-src[^;]*blob:/);
+        assert.match(page.headers["content-security-policy"], /img-src[^;]*https:/);
+        assert.match(page.headers["content-security-policy"], /connect-src[^;]*wss:/);
+        assert.match(page.headers["content-security-policy"], /script-src[^;]*'sha256-/);
         for (const pathname of [
             "/.env", "/.env.local", "/%2eenv", "/%252eenv", "/config/settings.json",
             "/src/config.json", "/package-lock.json", "/frontend/.env", "/_astro/app.js.map",

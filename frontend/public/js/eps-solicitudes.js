@@ -11,7 +11,7 @@ const errorVisible = error => error.status === 403 ? `Acceso denegado. ${error.m
 const nombrePaciente = paciente => [paciente.nombres, paciente.apellidos].filter(Boolean).join(' ') || 'Sin nombre registrado';
 const documentoPaciente = paciente => [paciente.tipo_documento, paciente.documento].filter(Boolean).join(' ');
 const medicamentoVisible = ({ nombre, cantidad }) => `${nombre} · Cantidad ${cantidad}`;
-const formulaVisible = asociada => asociada ? 'Asociada · Archivo no autorizado para EPS' : 'Sin fórmula asociada vigente';
+const formulaVisible = asociada => asociada ? 'Asociada · Archivo no autorizado para IPS' : 'Sin fórmula asociada vigente';
 
 function pintarLista(lista, valores, vacio) {
     lista.replaceChildren();

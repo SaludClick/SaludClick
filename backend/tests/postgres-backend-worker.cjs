@@ -39,8 +39,13 @@ async function main() {
         });
 
         const port = httpServer.address().port;
+        const { rows: [account] } = await pool.query(
+            "SELECT rol_id, session_version FROM usuarios WHERE id=$1 AND estado='ACTIVO'",
+            [Number(userId)]
+        );
+        if (!account || account.rol_id !== 2) throw new Error("El fixture de integración no es un paciente activo.");
         const token = jwt.sign(
-            { id: Number(userId), correo: "integration@example.test", rol: 2 },
+            { id: Number(userId), correo: "integration@example.test", rol: account.rol_id, sv: account.session_version },
             TEST_JWT_SECRET,
             { expiresIn: "2m" }
         );

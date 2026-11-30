@@ -10,7 +10,7 @@ const titles = {
   autorizaciones: 'Autorizaciones',
   solicitudes: 'Solicitudes',
   notificaciones: 'Notificaciones',
-  perfil: 'Perfil EPS',
+  perfil: 'Perfil IPS',
 };
 const states = {
   afiliados: ['ACTIVO', 'INACTIVO', 'SUSPENDIDO', 'RETIRADO'],
@@ -60,7 +60,7 @@ function init() {
     serial = 0,
     closing = false,
     timer;
-  document.getElementById('epsUserName').textContent = user.nombre || 'EPS';
+  document.getElementById('epsUserName').textContent = user.nombre || 'IPS';
   document.getElementById('epsCloseDialog').addEventListener('click', () => dialog.close());
   document.getElementById('refreshEps').addEventListener('click', () => load());
   document.getElementById('epsBell').addEventListener('click', () => navigate('notificaciones'));
@@ -151,7 +151,7 @@ function init() {
       );
       if (ticket !== serial || closing) return;
       workspace.replaceChildren();
-      document.getElementById('epsAccess').textContent = 'Acceso EPS verificado';
+      document.getElementById('epsAccess').textContent = 'Acceso IPS verificado';
       document.getElementById('epsAccess').setAttribute('aria-busy', 'false');
       if (current === 'dashboard') dashboard(data.estadisticas);
       else if (current === 'perfil') profile(data.perfil);
@@ -171,7 +171,7 @@ function init() {
         ),
       );
       document.getElementById('epsAccess').textContent =
-        'No se pudo verificar o cargar el modulo EPS';
+        'No se pudo verificar o cargar el modulo IPS';
       document.getElementById('epsAccess').setAttribute('aria-busy', 'false');
       showError(e);
     } finally {
@@ -200,7 +200,7 @@ function init() {
       box,
       el(
         'p',
-        'Las existencias corresponden a registros por farmacia vinculada. Las solicitudes muestran el estado operativo y un seguimiento EPS independiente.',
+        'Las existencias corresponden a registros por farmacia vinculada. Las solicitudes muestran el estado operativo y un seguimiento IPS independiente.',
       ),
     );
   }
@@ -266,9 +266,9 @@ function init() {
         el(
           'p',
           view === 'inventario' && !Object.values(filters).some(Boolean)
-            ? 'Todavia no hay existencias registradas para las farmacias vinculadas a esta EPS.'
+            ? 'Todavia no hay existencias registradas para las farmacias vinculadas a esta IPS.'
             : view === 'pacientes' && !Object.values(filters).some(Boolean)
-              ? 'No hay cuentas de pacientes vinculadas y verificadas para esta EPS. Los afiliados sin cuenta se consultan en Afiliados.'
+              ? 'No hay cuentas de pacientes vinculadas y verificadas para esta IPS. Los afiliados sin cuenta se consultan en Afiliados.'
               : 'No hay registros para los filtros seleccionados.',
           'eps-empty',
         ),
@@ -281,7 +281,7 @@ function init() {
       farmacias: ['Farmacia / ID', 'Contacto', 'Vinculacion', 'Acciones'],
       inventario: ['Medicamento', 'Farmacia', 'Existencias', 'Actualizado'],
       autorizaciones: ['Autorizacion', 'Paciente', 'Estado / Fecha', 'Acciones'],
-      solicitudes: ['Solicitud', 'Paciente', 'Estado operativo / EPS', 'Acciones'],
+      solicitudes: ['Solicitud', 'Paciente', 'Estado operativo / IPS', 'Acciones'],
       notificaciones: ['Notificacion', 'Tipo / Fecha', 'Estado', 'Acciones'],
     }[view];
     const scroll = el('div', undefined, 'eps-table-scroll'),
@@ -374,7 +374,7 @@ function init() {
                   }),
                 }),
               );
-              field(f, 'farmacia_id', 'ID de farmacia vinculada a esta EPS', 'number');
+              field(f, 'farmacia_id', 'ID de farmacia vinculada a esta IPS', 'number');
               f.finish();
             }),
           );
@@ -595,7 +595,7 @@ function init() {
     f.append(
       el(
         'p',
-        'Vincula unicamente farmacias con convenio autorizado para esta EPS. No modifica la cuenta ni el inventario.',
+        'Vincula unicamente farmacias con convenio autorizado para esta IPS. No modifica la cuenta ni el inventario.',
         'eps-wide',
       ),
     );
@@ -644,13 +644,13 @@ function init() {
     f.append(
       el(
         'p',
-        'Estado actual EPS: ' +
+        'Estado actual IPS: ' +
           current +
           '. El estado de preparacion y entrega lo mantiene farmacia.',
         'eps-wide',
       ),
     );
-    select(f, 'estado', 'Nuevo estado EPS', next, next[0]);
+    select(f, 'estado', 'Nuevo estado IPS', next, next[0]);
     field(f, 'motivo', 'Nota de seguimiento', 'textarea').maxLength = 1000;
     f.finish();
   }
@@ -658,7 +658,7 @@ function init() {
     const f = el('form', undefined, 'eps-profile');
     f.append(el('p', 'Entidad: ' + row.id + ' / NIT: ' + (row.nit || 'Sin registrar')));
     for (const [key, label, max] of [
-      ['nombre', 'Nombre EPS', 150],
+      ['nombre', 'Nombre IPS', 150],
       ['correo', 'Correo', 150],
       ['telefono', 'Telefono', 20],
       ['direccion', 'Direccion', 255],
@@ -672,7 +672,7 @@ function init() {
         row[key],
         ['nombre', 'ciudad'].includes(key),
       ).maxLength = max;
-    const b = el('button', 'Guardar perfil EPS', 'btn-primary');
+    const b = el('button', 'Guardar perfil IPS', 'btn-primary');
     b.type = 'submit';
     f.append(b);
     f.addEventListener('submit', async (e) => {

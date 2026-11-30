@@ -2,6 +2,12 @@ const {getRepository}=require('../repositories/administrative.repository');
 const {createService}=require('../services/administrative.service');
 const v=require('../validators/administrative.validator');
 const exportsService=require('../services/administrative-export.service');
+const identity=require('../validators/vitalix-identidad.validator');
+async function vitalixInput(body){
+    if(!body||!Object.hasOwn(body,'solicitud_identidad'))return v.message(body,true);
+    const {solicitud_identidad,...message}=body||{};
+    return {...v.message(message,true),identityRequest:await identity.solicitud(solicitud_identidad)};
+}
 function createController({repo=getRepository(),emit=()=>{},directory,alta}={}) {
     const service=createService(repo,alta),actor=req=>req.usuario?.id,staff=req=>req.usuario?.rol_id===1;
     const getDirectory=()=>directory??=require('../services/administrative-directory.service').getDirectoryService();
@@ -26,7 +32,7 @@ function createController({repo=getRepository(),emit=()=>{},directory,alta}={}) 
     };
     return {
         visitorConversation:wrap(async req=>repo.visitorConversation(req.visitorHash,req.query.antes?v.id(req.query.antes):undefined)),
-        visitorMessage:wrap(async req=>{const input=v.message(req.body,true);return repo.visitorMessage(req.visitorHash,input.contenido,input.key);},true),
+        visitorMessage:wrap(async req=>{const input=await vitalixInput(req.body);return repo.visitorMessage(req.visitorHash,input.contenido,input.key,input.identityRequest);},true),
         visitorRead:wrap(async req=>repo.visitorRead(req.visitorHash,v.id(req.body.hasta)),true),
         visitorRevoke:wrap(async req=>{
             if(!await repo.revokeVisitor(req.visitorHash))throw Object.assign(new Error('La sesiÃ³n ya no estÃ¡ activa.'),{status:410,public:true});
@@ -45,9 +51,18 @@ function createController({repo=getRepository(),emit=()=>{},directory,alta}={}) 
         createCase:wrap(async(req,res)=>{const caso=await repo.createCase(actor(req),service.caseInput(req.body));res.status(201);return {caso};},true),
         conversation:wrap(async(req,res)=>{const result=await repo.ensureConversation(actor(req));res.status(result.creada?201:200);return result;},true),
         currentConversation:wrap(async req=>await repo.currentConversation(actor(req))),
-        vitalixMessage:wrap(async req=>{const input=v.message(req.body,true);return repo.receiveVitalix(actor(req),input.contenido,input.key);},true),
+        vitalixMessage:wrap(async req=>{const input=await vitalixInput(req.body);return repo.receiveVitalix(actor(req),input.contenido,input.key,input.identityRequest);},true),
         reopenConversation:wrap(async req=>({caso:await repo.reopenConversation(actor(req),staff(req),v.id(req.params.id))}),true),
-        updateCase:wrap(async req=>({caso:await service.updateCase(actor(req),req.params.id,req.body)}),true),
+        updateCase:wrap(async req=>Object.hasOwn(req.body||{},'decision')
+            ?service.reviewIdentity(actor(req),req.params.id,req.body)
+            :{caso:await service.updateCase(actor(req),req.params.id,req.body)},true),
+        identityPdf:wrap(async(req,res)=>{
+            const document=await repo.identityPdf(v.id(req.params.id));
+            if(!document)v.fail('Documento no encontrado.',404);
+            res.attachment('documento-identidad.pdf').type('application/octet-stream')
+                .set('Content-Security-Policy','sandbox').set('X-Content-Type-Options','nosniff')
+                .send(Buffer.from(document.pdf));
+        }),
         send:wrap(async req=>{const input=v.message(req.body);return {mensaje:await repo.send(actor(req),staff(req),v.id(req.params.id),input.contenido,input.key)};},true),
         read:wrap(async req=>{const id=v.id(req.params.id),read=await repo.markRead(actor(req),staff(req),id,v.id(req.body.hasta));return {leidos:read.length,evento:{caso_id:id,cliente_id:read.cliente_id??read[0]?.cliente_id,actor_id:actor(req)}};},true),
         notifications:wrap(async req=>await repo.notifications(actor(req),v.filters(req.query))),

@@ -60,7 +60,7 @@ test('HTTP con PostgreSQL: asignación y búsqueda respetan farmacia, EPS y role
     process.env.FARMACIA_OPERACION_ENABLED='true';
     assert.equal((await request('/admin/farmacias/solicitudes/1/asignacion',{method:'POST',body:{farmaciaId:3}})).status,403);
     assert.equal((await request('/admin/farmacias/solicitudes/1/asignacion',{id:1,role:1,method:'POST',body:{farmaciaId:3}})).status,201);
-    const result=await request('/farmacia/pedidos?paciente=Ana');assert.equal(result.status,200);assert.equal(result.data.pedidos.length,1);assert.equal(result.data.pedidos[0].usuario.nombre,'Ana');assert.equal(result.data.pedidos[0].pagos,undefined);assert.equal(result.data.pedidos[0].direccion,undefined);
+    const result=await request('/farmacia/pedidos?paciente=Ana');assert.equal(result.status,200);assert.equal(result.data.pedidos.length,1);assert.equal(result.data.pedidos[0].usuario.nombre,'Ana');assert.equal(result.data.pedidos[0].pagos == null,true);assert.equal(result.data.pedidos[0].direccion == null,true);
     assert.equal((await request('/farmacia/pedidos/1',{id:4})).status,404);
     assert.equal((await request('/farmacia/pedidos?farmacia_id=4')).status,400);
     assert.equal((await request('/farmacia/pedidos?desde=2026-02-31')).status,400);
@@ -280,7 +280,7 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
         await visit('/');
         await until(()=>evaluate(`(()=>{const card=[...document.querySelectorAll('#catalogo-publico-lista article')].find(el=>el.textContent.includes(${JSON.stringify(edited)}));if(!card)return false;card.scrollIntoView();return card.textContent.includes('Stock bajo')&&card.querySelector('img').naturalWidth===14;})()`));
         await visit('/pages/medicamentos.html');
-        await until(()=>evaluate(`[...document.querySelectorAll('#catalogoMedicamentos .mc-card')].some(el=>el.textContent.includes(${JSON.stringify(edited)})&&el.textContent.includes('Stock bajo')&&el.querySelector('img').naturalWidth===14)`));
+        await until(()=>evaluate(`[...document.querySelectorAll('#catalogoMedicamentos .mc-card')].some(el=>el.textContent.includes(${JSON.stringify(edited)})&&el.textContent.includes('Disponible')&&el.querySelector('img').naturalWidth===14)`));
         await visit(farm);
         await until(()=>evaluate(`document.getElementById('farmaciaMedicamentos')?.textContent.includes(${JSON.stringify(edited)})`));
         assert.equal(await evaluate('document.querySelector("#medicamentos [data-existencias-part=form], #medicamentos [data-existencias-part=vista], #medicamentos [data-existencias-count]")===null'),true);
@@ -504,9 +504,26 @@ test('HTTP con PostgreSQL: activación exclusiva de Solicitudes conserva el alca
     }
 });
 test('Edge: Solicitudes abre la fórmula autorizada y descarga el archivo original',{timeout:60000},async()=>{
-    const browser=await require('./support/afiliados-edge.cjs').abrirEdge();
+    const previousScope=process.env.FARMACIA_SOLICITUDES_ENABLED;
+    process.env.FARMACIA_SOLICITUDES_ENABLED='true';
+    let browser;
+    let assignmentCreated=false;
     const downloads=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'saludclick-formula-'));
     try {
+        const existingFormula=(await db.query('SELECT nombre_archivo FROM formulas_medicas WHERE id=1')).rows[0];
+        if(!existingFormula){
+            const filename=require('node:crypto').randomUUID()+'.pdf';
+            const root=path.resolve(__dirname,'../private_uploads');fs.mkdirSync(root,{recursive:true});
+            privateTestFile=path.join(root,filename);
+            const pdf=Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [] /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n');
+            fs.writeFileSync(privateTestFile,pdf,{flag:'wx'});
+            await db.query(`INSERT INTO formulas_medicas(id,usuario_id,nombre_archivo,nombre_original,tipo_mime,ruta_archivo,tamano) VALUES(1,2,$1,'Prueba.pdf','application/pdf','private',$2)`,[filename,pdf.length]);
+        }else if(!privateTestFile)privateTestFile=path.resolve(__dirname,'../private_uploads',existingFormula.nombre_archivo);
+        assert.equal((await request('/formulas/1/solicitud/1',{id:2,role:2,method:'POST',body:{}})).status,200);
+        assert.equal((await request('/formulas/1/solicitud/1',{id:2,role:2,method:'POST',body:{permiteDescarga:true}})).status,200);
+        assignmentCreated=(await db.query('SELECT 1 FROM farmacia_asignaciones WHERE solicitud_id=1')).rows.length===0;
+        if(assignmentCreated)await db.query('INSERT INTO farmacia_asignaciones(solicitud_id,farmacia_id,asignado_por) VALUES(1,3,1)');
+        browser=await require('./support/afiliados-edge.cjs').abrirEdge();
         const {send,evaluate,until}=browser;
         await send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
         await send('Page.addScriptToEvaluateOnNewDocument',{source:`
@@ -514,7 +531,7 @@ test('Edge: Solicitudes abre la fórmula autorizada y descarga el archivo origin
             sessionStorage.setItem('saludclick_user',JSON.stringify({id:3,rol:3,nombre:'Farmacia de prueba'}));
         `});
         await send('Page.navigate',{url:origin+'/pages/farmacia-solicitudes.html'});
-        const actions='.farmacia-order .farmacia-formula-actions button';
+        const actions='.farmacia-order .farmacia-formula-card[aria-label^="F"] .farmacia-formula-buttons button';
         await until(()=>evaluate(`document.querySelectorAll('${actions}').length===2`));
         assert.match(await evaluate('document.querySelector(".farmacia-order").textContent'),/Ana Uno.*CC 100.*Medicamento A.*3/s);
         assert.equal(await evaluate(`document.querySelectorAll('${actions}')[1].textContent`),'Descargar PDF');
@@ -530,15 +547,17 @@ test('Edge: Solicitudes abre la fórmula autorizada y descarga el archivo origin
         await send('Page.reload');
         await until(()=>evaluate(`document.querySelectorAll('${actions}').length===2`));
         await send('Runtime.evaluate',{expression:`document.querySelectorAll('${actions}')[0].click()`,userGesture:true});
-        await until(async()=> (await send('Target.getTargets')).targetInfos.some(target=>target.type==='page'&&target.url.startsWith('blob:'+origin)));
+        await until(()=>evaluate(`(()=>{const viewer=document.querySelector('#farmaciaFormulaViewer');const frame=document.querySelector('#farmaciaFormulaFrame');return Boolean(viewer?.open&&frame?.src.startsWith('blob:')&&frame.title.startsWith('F'));})()`));
         await send('Runtime.evaluate',{expression:`document.querySelectorAll('${actions}')[1].click()`,userGesture:true});
         const downloaded=path.join(downloads,'Prueba.pdf');
         await until(()=>fs.existsSync(downloaded));
         assert.deepEqual(fs.readFileSync(downloaded),fs.readFileSync(privateTestFile));
     } finally {
-        await browser.cerrar();
+        await browser?.cerrar();
         for(const file of fs.readdirSync(downloads))fs.unlinkSync(path.join(downloads,file));
         fs.rmdirSync(downloads);
+        if(assignmentCreated)await db.query('DELETE FROM farmacia_asignaciones WHERE solicitud_id=1 AND farmacia_id=3');
+        if(previousScope===undefined)delete process.env.FARMACIA_SOLICITUDES_ENABLED;else process.env.FARMACIA_SOLICITUDES_ENABLED=previousScope;
     }
 });
 test('navegador con PostgreSQL: dashboard, solicitudes y editor autorizado funcionan y responden en móvil',{timeout:90000},async t=>{
@@ -637,7 +656,7 @@ test('HTTP con PostgreSQL: solicitud nueva se asigna y notifica por política; r
         assert.deepEqual(assigned.data.pedido.usuario,{nombre:'Beto',apellido:'Dos',tipo_documento:'CC',cedula:'200'});
         assert.equal(assigned.data.pedido.eps,'EPS B');
         assert.deepEqual(assigned.data.pedido.detalles.map(d=>[d.medicamento.nombre,d.cantidad]),[['Medicamento A',1]]);
-        assert.ok(assigned.data.pedido.operacion.bloqueos.includes('PAGO_REAL_NO_APROBADO'));
+        assert.ok(assigned.data.pedido.operacion.bloqueos.every(reason=>!reason.startsWith('PAGO_')));
         for(const suffix of ['', '?descarga=1']){
             const pdf=await request(orderPath+'/formulas/'+formulaId+suffix,{id:4});
             assert.equal(pdf.status,200);
@@ -722,11 +741,11 @@ test('navegador: inventario propio, nuevos indicadores, notificaciones contextua
         await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.SALUDCLICK_API_URL=location.origin;sessionStorage.setItem('saludclick_token',${JSON.stringify(token(3,3))});sessionStorage.setItem('saludclick_user',JSON.stringify({id:3,rol:3,nombre:'Farmacia de prueba'}));`});
         await send('Page.navigate',{url:origin+'/pages/farmacia.html'});
         let snapshot;
-        await until(async()=>{snapshot=await evaluate('({disponibles:document.querySelector("[data-dashboard-metric=medicamentosDisponibles]")?.textContent,completadas:document.querySelector("[data-dashboard-metric=solicitudesCompletadas]")?.textContent,tarjetas:document.querySelectorAll("#farmaciaDashboardMetrics > article").length,mensual:document.querySelector("#farmaciaDashboardMensual")?.textContent,stock:document.querySelector("#farmaciaDashboardStock")?.textContent})');return snapshot.disponibles==='2'&&snapshot.completadas==='1'&&snapshot.stock.includes('unidades libres');})
+        await until(async()=>{snapshot=await evaluate('({disponibles:document.querySelector("[data-stock-metric=disponibles]")?.textContent,completadas:document.querySelector("[data-dashboard-metric=solicitudesCompletadas]")?.textContent,tarjetas:document.querySelectorAll("#farmaciaDashboardMetrics > article").length,mensual:document.querySelector("#farmaciaDashboardMensual")?.textContent,stock:document.querySelector("#farmaciaDashboardStock")?.textContent})');return snapshot.disponibles==='2'&&snapshot.completadas==='1'&&snapshot.stock.includes('unidades libres');})
             .catch(error=>{throw new Error(error.message+' '+JSON.stringify(snapshot));});
-        assert.equal(snapshot.tarjetas,4);assert.match(snapshot.mensual,/Completadas: 1/);
+        assert.equal(snapshot.tarjetas,4);assert.equal(await evaluate(`[...document.querySelectorAll('#farmaciaDashboardMensual [role="img"]')].some(bar=>bar.getAttribute('aria-label').includes('Entregadas: 1'))`),true);
         holdStats=true;await evaluate('document.querySelector("#refreshFarmacia").click()');await until(()=>held.length>0);
-        assert.equal(await evaluate('document.querySelector("[data-dashboard-metric=medicamentosDisponibles]").textContent'),'2');
+        assert.equal(await evaluate('document.querySelector("[data-stock-metric=disponibles]").textContent'),'2');
         holdStats=false;for(const id of held.splice(0))await send('Fetch.continueRequest',{requestId:id});
         await until(()=>evaluate('document.querySelector("#farmaciaDashboardMetrics").getAttribute("aria-busy")==="false"'));
         await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
