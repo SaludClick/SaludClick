@@ -44,7 +44,7 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
         await eps.exec(`INSERT INTO afiliados (id,nombres,apellidos,tipo_documento,documento,fecha_nacimiento,
             telefono,correo,direccion,ciudad,regimen,estado,eps_id)
             VALUES ('persona-aislada','Persona 2','Aislada','CC','10002','1990-01-01','',
-                'persona2@example.test','','','Contributivo','activo','aislada')`);
+                'persona2@example.test','Calle de prueba 123','','Contributivo','activo','aislada')`);
         await epsSocket.start();
         process.env.EPS_DATABASE_URL = 'postgresql://postgres@' + epsSocket.getServerConn() + '/postgres?sslmode=disable';
         process.env.EPS_DATABASE_SCHEMA = 'public';
@@ -76,10 +76,11 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
             VALUES(2,'persona-aislada','aislada',1);
             INSERT INTO farmacia_rutas_eps(eps_id,farmacia_id,autorizado_por) VALUES('aislada',3,1);
             INSERT INTO farmacia_personal_dispensacion(usuario_id,farmacia_id,perfil)
-            VALUES(3,3,'RESPONSABLE'),(6,6,'RESPONSABLE'),(5,3,'DOMICILIARIO'),(9,3,'DOMICILIARIO');
+            VALUES(3,3,'RESPONSABLE'),(6,6,'RESPONSABLE'),(9,3,'DOMICILIARIO');
             INSERT INTO categorias(id,nombre) VALUES(1,'Aislada');
             INSERT INTO medicamentos(id,nombre,categoria_id,precio,stock,estado,requiere_formula)
-            VALUES(1,'Medicamento ficticio',1,10,0,'DISPONIBLE',true);
+            VALUES(1,'Medicamento ficticio',1,10,9,'DISPONIBLE',true),
+                  (2,'Otro medicamento ficticio',1,10,8,'DISPONIBLE',true);
             INSERT INTO farmacia_existencias(farmacia_id,medicamento_id,cantidad) VALUES(3,1,9);
         `);
         server = require('node:http').createServer();
@@ -164,6 +165,14 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
         });
 
         await t.test('fórmula, autorización, despacho, entrega, existencias e historial', async () => {
+            const roster = async () => (await request('/dispensacion/farmacia/domiciliarios', { user: 3 })).datos;
+            assert.ok((await roster()).disponibles.some(courier => courier.id === 5));
+            await request('/dispensacion/farmacia/personal/5', {
+                user: 3, method: 'PUT', body: { perfil: 'DOMICILIARIO', activo: true }
+            });
+            assert.ok((await roster()).vinculados.some(courier => courier.id === 5));
+            const {rows:[linkedCourier]}=await memory.query('SELECT * FROM usuarios WHERE id=5');
+            tokens.set(5, generarToken(linkedCourier));
             const authPdf = await makePdf('Autorización ficticia');
             const proof = await makePdf('Recepción ficticia');
             let key = randomUUID(), browserOrder, open;
@@ -243,15 +252,7 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
                 await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
                     "Array.from(document.querySelectorAll('#farmaciaSolicitudDetalle button')).some(b => b.textContent === 'Ver fórmula médica')"));
                 assert.equal(await pharmacyBrowser.evaluate(
-                    "Array.from(document.querySelectorAll('#farmaciaSolicitudDetalle button')).find(b => b.textContent === 'Guardar medicamentos').disabled"), true);
-                await pharmacyBrowser.evaluate(`document.querySelector('#farmaciaSolicitudDetalle input[type=search]').form.requestSubmit()`);
-                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
-                    "Array.from(document.querySelectorAll('#farmaciaSolicitudDetalle button')).some(b => b.textContent.startsWith('Medicamento ficticio ·'))"));
-                await pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('#farmaciaSolicitudDetalle button'))
-                    .find(b => b.textContent.startsWith('Medicamento ficticio ·')).click();
-                    const quantity = document.querySelector('#farmaciaSolicitudDetalle input[type=number]');
-                    quantity.value = '2'; quantity.dispatchEvent(new Event('input'));`);
-                assert.equal(await pharmacyBrowser.evaluate("document.querySelector('#farmaciaSolicitudDetalle input[type=number]').value"), '2');
+                    "!!document.querySelector('#farmaciaSolicitudDetalle input[type=search]')"), false);
             }
             await request('/pedidos', { user: 8, method: 'POST', key: randomUUID(), status: 409, body: { formulaPdf: file } });
             assert.deepEqual((await memory.query('SELECT id FROM solicitudes WHERE usuario_id=8')).rows, []);
@@ -276,6 +277,7 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
             await memory.query('UPDATE medicamentos SET requiere_formula=NULL WHERE id=1');
             if(process.env.SOLICITUD_HISTORICA==='1'){
                 await memory.query("UPDATE solicitudes SET solo_formula=false,estado='APROBADA' WHERE id=$1",[id]);
+                await memory.query("INSERT INTO detalle_solicitud(solicitud_id,medicamento_id,cantidad,precio,subtotal) VALUES($1,1,2,10,20),($1,2,3,10,30)", [id]);
             }
             await request(order + '/formulas/' + first.formulas[0].id + '?descarga=1', { user: 6, status: 404 });
             await request(order, { user: 6, status: 404 });
@@ -287,7 +289,12 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
             assert.deepEqual(await ipsSummary(4), { pacientes: 1, pendientes: 1, enviadas: 0, en_reparto: 0 });
             assert.equal((await pharmacySummary(3)).formulasRecibidas, 1);
             await request('/dispensacion/autorizaciones?resumen=1', { user: 5, status: 403 });
+            await request('/dispensacion/autorizaciones', {
+                user: 4, method: 'POST', key: randomUUID(), status: 409, body: { ...fileAuth, paciente_id: 2 }
+            });
+            assert.deepEqual((await memory.query('SELECT id FROM solicitudes WHERE usuario_id=2')).rows, [{ id }]);
             await step(2, 'ENVIAR_AUTORIZACION', fileAuth, 403);
+            await step(4, 'ENVIAR_AUTORIZACION', { ...fileAuth, paciente_id: 8 }, 409);
             if (browserOrder) {
                 await pharmacyBrowser.evaluate("document.getElementById('farmaciaSolicitudCerrar').click()");
                 await open(patientBrowser, 4, '/pages/ips.html');
@@ -378,69 +385,107 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
                 await pharmacyBrowser.until(() => fs.existsSync(downloaded));
                 assert.deepEqual(fs.readFileSync(downloaded), authPdf);
             } else {
-                await step(4, 'ENVIAR_AUTORIZACION', fileAuth);
+                await step(4, 'ENVIAR_AUTORIZACION', { ...fileAuth, paciente_id: 2 });
             }
             assert.deepEqual(await ipsSummary(4), { pacientes: 1, pendientes: 0, enviadas: 1, en_reparto: 0 });
             assert.equal((await ipsSummary(7)).enviadas, 0);
             assert.equal((await pharmacySummary(3)).autorizacionesIps, 1);
             assert.deepEqual(await request(base + '/documentos?tipo=autorizacion', { user: 3, binary: true }), authPdf);
+            assert.deepEqual(await request(base + '/documentos?tipo=autorizacion&descarga=1', { user: 3, binary: true }), authPdf);
             await request(base + '/documentos?tipo=autorizacion', { user: 6, status: 403 });
-            const items = { items: [{ medicamentoId: 1, cantidad: 2 }], version: first.version, autorizacionConfirmada: true };
+            const patchOrder = (body, status = 200, user = 3) =>
+                request(order + '/estado', { user, method: 'PATCH', body, status });
+            const before = (await request(order, { user: 3 })).pedido;
+            const selection = [{ medicamentoId: 1, cantidad: 2 }, { medicamentoId: 2, cantidad: 3 }];
+            const accept = { items: [], version: before.version, autorizacionConfirmada: true };
+            await patchOrder({ ...accept, items: selection }, 409);
+            await patchOrder(accept, 404, 6);
             if (pharmacyBrowser) {
+                const detail = '#farmaciaSolicitudDetalleContent';
                 await pharmacyBrowser.evaluate("document.querySelector('.farmacia-order [data-detail]').click()");
-                const searchSelector = '#farmaciaSolicitudDetalle form input[type=search]';
-                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(`!!document.querySelector(${JSON.stringify(searchSelector)})?.form`))
-                    .catch(async error => { throw new Error(await pharmacyBrowser.evaluate("document.getElementById('farmaciaSolicitudDetalleContent').innerText"),{cause:error}); });
-                await pharmacyBrowser.evaluate(`document.querySelector(${JSON.stringify(searchSelector)}).form.requestSubmit()`);
-                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('form button')).some(button=>button.textContent.includes('Medicamento ficticio')&&button.textContent.includes('disponibles'))`));
-                await pharmacyBrowser.evaluate(`{
-                    const save=Array.from(document.querySelectorAll('form button')).find(button=>button.textContent==='Guardar medicamentos');
-                    const form=save.form;
-                    Array.from(form.querySelectorAll('button')).find(button=>button.textContent.includes('Medicamento ficticio')).click();
-                    const quantity=form.querySelector('input[type=number]');
-                    quantity.value='2';
-                    quantity.dispatchEvent(new Event('input',{bubbles:true}));
-                    form.querySelector('input[type=checkbox]').checked=true;
-                    save.click();
-                }`);
-                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(`document.body.textContent.includes('Pendiente de validación clínica por la IPS')`));
-            } else {
-                await request(order + '/estado', { user: 3, method: 'PATCH', body: items });
-            }
-            await request(order + '/estado', { user: 3, method: 'PATCH', body: items, status: 409 });
-            assert.ok((await request(order,{user:3})).pedido.operacion.bloqueos.every(reason=>!reason.startsWith('PAGO_')&&reason!=='REQUISITO_FORMULA_DESCONOCIDO'));
-            const cantidades = { 1: 2 };
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    `[...document.querySelectorAll('${detail} button')].some(b=>b.textContent==='Aceptar'&&!b.disabled)`));
+                assert.equal(await pharmacyBrowser.evaluate(
+                    `!!document.querySelector('${detail} input[type=search], ${detail} input[type=checkbox]')`), false);
+                await pharmacyBrowser.evaluate(
+                    `[...document.querySelectorAll('${detail} button')].find(b=>b.textContent==='Aceptar').click()`);
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    `document.querySelector('${detail}').textContent.includes('Autorización aceptada') && !!document.querySelector('${detail} input[type=search]')`));
+            } else await patchOrder(accept);
+            await patchOrder(accept);
+            const accepted = (await request(order, { user: 3 })).pedido;
+            assert.equal(accepted.estado_dispensacion, 'AUTORIZADA');
+            assert.equal(accepted.direccion_registrada, 'Calle de prueba 123');
+            assert.deepEqual(accepted.detalles, before.detalles);
+            if (process.env.SOLICITUD_HISTORICA !== '1')
+                assert.equal((await request('/pedidos', { user: 2 })).pedidos.find(p => p.id === id).estado_dispensacion, 'AUTORIZADA');
+            const { medicamentos } = await request('/farmacia/medicamentos?buscar=medicamento', { user: 3 });
+            assert.deepEqual(medicamentos.map(m => m.id), [1, 2]);
+            const items = { ...accept, items: selection, version: accepted.version };
+            const cantidades = { 1: 2, 2: 3 };
             await step(3, 'PREPARAR', { cantidades }, 409);
-            await step(4, 'AUTORIZAR', { cantidades, vence_at: deadline });
-            await step(3, 'PREPARAR', { cantidades: { 1: 3 } }, 409);
-            if(pharmacyBrowser){
-                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('form button')).some(button=>button.textContent==='Preparar pedido'&&!button.disabled)`),25000);
-                await pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('form button')).find(button=>button.textContent==='Preparar pedido').click()`);
-            }else await step(3, 'PREPARAR', { cantidades });
-            const stock = async () => (await memory.query('SELECT cantidad,reservado FROM farmacia_existencias WHERE farmacia_id=3')).rows[0];
-            const patientState = async () => process.env.SOLICITUD_HISTORICA==='1'
-                ? (await request(order,{user:3})).pedido.estado_dispensacion
-                : (await request('/pedidos', { user: 2 })).pedidos.find(p => p.id === id).estado_dispensacion;
-            if(pharmacyBrowser)await pharmacyBrowser.until(async()=>await patientState()==='PREPARADA');
-            assert.equal(await patientState(), 'PREPARADA');
-            assert.deepEqual(await stock(), { cantidad: 9, reservado: 2 });
-            await step(3, 'ASIGNAR_VISITA', { domiciliario_id: 6, direccion: 'Dirección ficticia' }, 403);
-            if(pharmacyBrowser){
-                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(`Array.from(document.querySelectorAll('form button')).some(button=>button.textContent==='Asignar domiciliario y enviar'&&!button.disabled)`));
+            if (pharmacyBrowser) {
+                const editor = '#farmaciaSolicitudDetalleContent';
                 await pharmacyBrowser.evaluate(`{
-                    const submit=Array.from(document.querySelectorAll('form button')).find(button=>button.textContent==='Asignar domiciliario y enviar');
-                    submit.form.querySelector('input[type=number]').value='5';
-                    submit.form.querySelector('input:not([type])').value='Dirección ficticia';
-                    submit.click();
+                    const search = document.querySelector('${editor} input[type=search]');
+                    search.value = 'medicamento';
+                    search.dispatchEvent(new Event('input', { bubbles: true }));
                 }`);
-                await pharmacyBrowser.until(async()=>await patientState()==='EN_REPARTO');
-            }else await step(3, 'ASIGNAR_VISITA', { domiciliario_id: 5, direccion: 'Dirección ficticia' });
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    `!!document.querySelector('${editor} button[aria-label="Agregar Medicamento ficticio"]')`));
+                await pharmacyBrowser.evaluate(`{
+                    document.querySelector('${editor} button[aria-label="Agregar Medicamento ficticio"]').click();
+                    const search = document.querySelector('${editor} input[type=search]');
+                    search.value = 'Otro';
+                    search.dispatchEvent(new Event('input', { bubbles: true }));
+                }`);
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    `!!document.querySelector('${editor} button[aria-label="Agregar Otro medicamento ficticio"]') &&
+                     !document.querySelector('${editor} button[aria-label="Agregado Medicamento ficticio"]')`));
+                await pharmacyBrowser.evaluate(`{
+                    document.querySelector('${editor} button[aria-label="Agregar Otro medicamento ficticio"]').click();
+                    const quantities = [...document.querySelectorAll('${editor} input[type=number]')];
+                    if (quantities.length !== 2) throw Error('La segunda búsqueda perdió el medicamento anterior');
+                    quantities.forEach((quantity,i)=>{
+                        quantity.value = i+2;
+                        quantity.dispatchEvent(new Event('input'));
+                    });
+                }`);
+                await pharmacyBrowser.until(() => pharmacyBrowser.evaluate(
+                    `document.querySelector('${editor} select option[value="5"]')`));
+                await pharmacyBrowser.evaluate(`{
+                    const courier=document.querySelector('${editor} select');
+                    courier.value='5'; courier.dispatchEvent(new Event('change'));
+                    if(document.querySelector('${editor} label input:not([type])').value!=='Calle de prueba 123') throw Error('Dirección registrada no precargada');
+                    [...document.querySelectorAll('${editor} button')].find(b=>b.textContent==='Enviar pedido').click();
+                }`);
+                await pharmacyBrowser.until(async () => (await request(order, { user: 3 })).pedido.estado_dispensacion === 'EN_REPARTO');
+            } else {
+                await patchOrder({ ...items, items: [{ medicamentoId: 1, cantidad: 10 }] }, 409);
+                await patchOrder(items);
+                await patchOrder(items, 409);
+                await step(3, 'PREPARAR', { cantidades: { 1: 3 } }, 409);
+                await step(3, 'PREPARAR', { cantidades });
+                assert.equal((await request(order, { user: 3 })).pedido.estado_dispensacion, 'PREPARADA');
+                await step(3, 'ASIGNAR_VISITA', { domiciliario_id: 6, direccion: 'Dirección ficticia' }, 403);
+                await step(3, 'ASIGNAR_VISITA', { domiciliario_id: 5, direccion: accepted.direccion_registrada });
+            }
+            assert.equal((await memory.query('SELECT count(*)::int AS total FROM dispensacion_eventos WHERE solicitud_id=$1 AND accion=$2', [id, 'ACEPTAR_AUTORIZACION'])).rows[0].total, 1);
+            const stock = async () => (await memory.query('SELECT stock FROM medicamentos ORDER BY id')).rows.map(row => row.stock);
+            const patientState = async () => (await request('/pedidos', { user: 2 })).pedidos.find(p => p.id === id).estado_dispensacion;
+            const activeOrders = async () => (await request('/farmacia/pedidos?estado=activas', { user: 3 })).pedidos;
+            assert.ok((await activeOrders()).some(p => p.id === id));
+            assert.deepEqual(await stock(), [7, 5]);
             assert.equal(await patientState(), 'EN_REPARTO');
+            assert.deepEqual((await memory.query('SELECT id FROM solicitudes WHERE usuario_id=2')).rows, [{ id }]);
             const visit = (await request('/dispensacion/mis-visitas', { user: 5 })).datos[0];
             const visita_id=visit.visita_id;
             assert.equal((await memory.query('SELECT count(*)::int AS pagos FROM pagos WHERE solicitud_id=$1',[id])).rows[0].pagos,0);
-            assert.equal(visit.direccion, 'Dirección ficticia');
-            assert.deepEqual(visit.medicamentos, [{ nombre: 'Medicamento ficticio', cantidad: 2 }]);
+            for (const field of ['paciente','cedula','medicamentos']) assert.ok(!(field in visit));
+            assert.equal(visit.direccion, 'Calle de prueba 123');
+            const medicamentosEntregados = [
+                { nombre: 'Medicamento ficticio', cantidad: 2 }, { nombre: 'Otro medicamento ficticio', cantidad: 3 }
+            ];
             assert.deepEqual((await request('/dispensacion/mis-visitas', { user: 9 })).datos, []);
             assert.deepEqual((await courierSummary(5)).resumen, { asignadas: 1, en_camino: 0, completadas: 0 });
             assert.equal((await ipsSummary(4)).en_reparto, 1);
@@ -448,36 +493,69 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
             await step(5, 'INICIAR_VISITA', { visita_id });
             assert.deepEqual((await courierSummary(5)).resumen, { asignadas: 0, en_camino: 1, completadas: 0 });
             await step(5, 'RESULTADO_VISITA', { visita_id, resultado: 'ENTREGADA' }, 409);
-            const delivery = { visita_id, resultado: 'ENTREGADA',
+            const delivery = { visita_id, resultado: 'ENTREGADA', cedula: '10002',
                 comprobante: { nombre: 'comprobante.pdf', contenido: proof.toString('base64') } };
+            const wrong = await step(5, 'RESULTADO_VISITA', { ...delivery, cedula: '10008' }, 409);
+            assert.equal(wrong.mensaje, 'La cédula no corresponde a este pedido');
+            await step(5, 'RESULTADO_VISITA', { ...delivery, comprobante: { nombre: 'invalido.pdf', contenido: 'AAAA' } }, 400);
+            assert.equal(await patientState(), 'EN_REPARTO');
+            assert.deepEqual(await stock(), [7, 5]);
             if(process.env.SOLICITUD_HISTORICA==='1'){
                 await step(5,'RESULTADO_VISITA',delivery,409);
                 const {datos:{version}}=await request(base+'/documentos',{user:2});
                 await step(2,'FIRMAR',{visita_id,version,tratamiento:true,recepcion:true});
             }
+            const evidence = await request('/dispensacion/evidencias-sin-pedido', { user:5, method:'POST', key:randomUUID(),
+                body:{nombre:'independiente.pdf',contenido:proof.toString('base64')} });
+            assert.equal(evidence.datos.sin_pedido,true);
+            assert.equal(await patientState(), 'EN_REPARTO');
             const operation = randomUUID();
             const closed = await step(5, 'RESULTADO_VISITA', delivery, 200, operation);
             assert.deepEqual(await step(5, 'RESULTADO_VISITA', delivery, 200, operation), closed);
+            assert.ok(!Object.hasOwn(closed.datos,'entrega'));
+            const {rows:[audit]}=await memory.query('SELECT entrada FROM dispensacion_eventos WHERE solicitud_id=$1 AND clave=$2',[id,operation]);
+            assert.ok(!Object.hasOwn(audit.entrada,'cedula'));
             await step(5, 'RESULTADO_VISITA', delivery, 409);
             assert.equal(await patientState(), 'ENTREGADA');
+            assert.ok(!(await activeOrders()).some(p => p.id === id));
+            assert.equal((await request(order, { user: 3 })).pedido.estado_dispensacion, 'ENTREGADA');
             const courier = await courierSummary(5);
             assert.deepEqual(courier.resumen, { asignadas: 0, en_camino: 0, completadas: 1 });
             assert.equal(courier.completadas[0].solicitud_id, id);
             assert.deepEqual((await courierSummary(9)).completadas, []);
             await request('/dispensacion/mis-visitas?resumen=1', { user: 3, status: 403 });
-            assert.deepEqual(await stock(), { cantidad: 7, reservado: 0 });
+            assert.deepEqual(await stock(), [7, 5]);
             assert.equal((await memory.query('SELECT count(*)::int AS total FROM dispensacion_adjuntos')).rows[0].total, 1);
-            assert.deepEqual(pharmacyEvents, [[3],[3],[3],[3]]);
+            assert.deepEqual(pharmacyEvents, [[3],[3],[3]]);
             const doc = base + '/adjuntos/' + closed.datos.comprobante_id + '?tipo=comprobante';
             for (const user of [3, 4, 5]) assert.deepEqual(await request(doc + '&descarga=1', { user, binary: true }), proof);
             for (const user of [6, 7, 9]) await request(doc, { user, status: 404 });
             await request(doc, { user: 2, status: 403 });
+            const { rows: [later] } = await memory.query(`INSERT INTO formulas_medicas
+                (usuario_id,nombre_archivo,nombre_original,tipo_mime,ruta_archivo,tamano)
+                SELECT usuario_id,nombre_archivo,'formula-posterior.pdf',tipo_mime,ruta_archivo,tamano
+                FROM formulas_medicas WHERE id=$1 RETURNING id`, [first.formulas[0].id]);
+            await memory.query(`INSERT INTO farmacia_formulas_autorizadas
+                (solicitud_id,formula_id,autorizado_por,permite_descarga) VALUES($1,$2,2,true)`, [id,later.id]);
             for (const user of [3, 4]) {
                 const { datos } = await request('/dispensacion/entregas?buscar=10002&pagina=1', { user });
                 assert.equal(datos.total, 1);
                 assert.equal(datos.coincidencias, 1);
-                assert.deepEqual(datos.entregas[0].medicamentos, visit.medicamentos);
+                assert.deepEqual(datos.entregas[0].medicamentos, medicamentosEntregados);
+                const record = datos.entregas[0];
+                assert.equal(record.solicitud_id,id);
+                assert.equal(record.estado,'ENTREGADA');
+                assert.equal(record.cedula,'10002');
+                assert.equal(record.nombre+' '+record.apellido,'Persona 2 Aislada');
+                assert.ok(Number.isFinite(Date.parse(record.fecha)));
+                assert.deepEqual(record.formulas.map(f=>f.id),[first.formulas[0].id]);
+                assert.equal(record.autorizacion_nombre,fileAuth.nombre);
+                assert.equal(record.comprobante.id,closed.datos.comprobante_id);
                 const url = base + '/documentos?entrega=' + operation;
+                await request(url + '&tipo=formula&formula=' + later.id, { user, status: 404 });
+                assert.deepEqual(await request(url + '&tipo=formula&descarga=1&formula=' + first.formulas[0].id, { user, binary:true }), pdf);
+                assert.deepEqual(await request(url + '&tipo=autorizacion', { user, binary:true }), authPdf);
+                assert.deepEqual(await request(doc, { user, binary:true }), proof);
                 assert.deepEqual(await request(url + '&tipo=formula&formula=' + first.formulas[0].id, { user, binary: true }), pdf);
                 assert.deepEqual(await request(url + '&tipo=autorizacion&descarga=1', { user, binary: true }), authPdf);
                 const filtered=(await request('/dispensacion/entregas?hasta=2000-01-01', { user })).datos;
@@ -493,6 +571,78 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
                     "document.getElementById('ipsActividad').innerText.includes('Entrega confirmada')"), true);
                 assert.equal(await patientBrowser.evaluate(
                     "document.getElementById('ipsActividad').innerText.includes('Autorización enviada')"), true);
+            }
+        });
+        await t.test('reutiliza el trámite si IPS envía primero', async () => {
+            const pdfIps = await makePdf('Autorización primero');
+            const authorization = await request('/dispensacion/autorizaciones', {
+                user: 4, method: 'POST', key: randomUUID(),
+                body: { paciente_id: 2, nombre: 'primero.pdf', contenido: pdfIps.toString('base64'),
+                    vence_at: new Date(Date.now()+600000).toISOString() }
+            });
+            const solicitudId=authorization.datos.solicitud_id;
+            const path='/farmacia/pedidos/'+solicitudId;
+            const current=(await request(path,{user:3})).pedido;
+            await request(path+'/estado',{user:3,method:'PATCH',
+                body:{items:[],version:current.version,autorizacionConfirmada:true}});
+            const forPatient=(await request('/pedidos',{user:2})).pedidos.find(row=>row.id===solicitudId);
+            assert.equal(forPatient.permite_adjuntar_formula,true);
+            const submit=(user,body,status)=>request('/pedidos',{user,method:'POST',key:randomUUID(),body,status});
+            await submit(8,{formulaPdf:file,solicitudId},409);
+            await submit(2,{formulaPdf:file},409);
+            assert.equal((await submit(2,{formulaPdf:file,solicitudId},201)).solicitudId,solicitudId);
+            assert.equal((await submit(2,{formulaPdf:file,solicitudId},201)).replayed,true);
+            const linked=(await request(path,{user:3})).pedido;
+            assert.equal(linked.estado_dispensacion,'AUTORIZADA');
+            assert.equal(linked.formulas.length,1);
+        });
+        await t.test('vincula autorizaciones aceptadas de distintos pacientes sin repetir la aceptación', async () => {
+            await eps.exec(`INSERT INTO afiliados(id,nombres,apellidos,tipo_documento,documento,fecha_nacimiento,telefono,correo,direccion,ciudad,regimen,estado,eps_id)
+                SELECT 'persona-ocho','Persona 8',apellidos,tipo_documento,'10008',fecha_nacimiento,telefono,'persona8@example.test',
+                    direccion,ciudad,regimen,estado,eps_id FROM afiliados WHERE id='persona-aislada'`);
+            await memory.exec(`INSERT INTO afiliado_cuentas_origen(usuario_id,afiliado_id,eps_id,verificado_por)
+                VALUES(8,'persona-ocho','aislada',1); SELECT setval('solicitudes_id_seq',30)`);
+            const pdfIps=await makePdf('Autorización confirmada');
+            const pairs=[];
+            for (const patient of [2,8]) {
+                const issued=await request('/dispensacion/autorizaciones',{
+                    user:4,method:'POST',key:randomUUID(),
+                    body:{paciente_id:patient,nombre:'confirmada.pdf',contenido:pdfIps.toString('base64'),
+                        vence_at:new Date(Date.now()+600000).toISOString()}
+                });
+                const source='/farmacia/pedidos/'+issued.datos.solicitud_id;
+                const formula=await request('/pedidos',{user:patient,method:'POST',key:randomUUID(),status:201,
+                    body:{formulaPdf:file,solicitudId:null}});
+                const target='/farmacia/pedidos/'+formula.solicitudId;
+                const link=(user,origin=issued.datos.solicitud_id,status=200)=>request(target+'/estado',{
+                    user,method:'PATCH',body:{autorizacionOrigen:origin},status});
+                await link(3,issued.datos.solicitud_id,409);
+                const pending=(await request(source,{user:3})).pedido;
+                await request(source+'/estado',{user:3,method:'PATCH',
+                    body:{items:[],version:pending.version,autorizacionConfirmada:true}});
+                pairs.push({origin:issued.datos.solicitud_id,id:formula.solicitudId,target,link,patient});
+            }
+            await pairs[0].link(3,pairs[1].origin,409);
+            const extra=(await request('/pedidos',{user:2,method:'POST',key:randomUUID(),status:201,
+                body:{formulaPdf:file,solicitudId:null}})).solicitudId;
+            assert.equal((await request(pairs[0].target,{user:3})).pedido.autorizacion_origen_confirmada,null);
+            await pairs[0].link(3,pairs[0].origin,409);
+            await memory.query("UPDATE solicitudes SET estado='CANCELADA' WHERE id=$1",[extra]);
+            for (const {origin,id,target,link,patient} of pairs) {
+                const pending=(await request(target,{user:3})).pedido;
+                assert.equal(pending.usuario.cedula,'1000'+patient);
+                assert.equal(pending.autorizacion_origen_confirmada,origin);
+                await link(6,origin,404);
+                assert.equal((await link(3)).estado,'AUTORIZADA');
+                assert.equal((await link(3)).repetido,true);
+                const linked=(await request(target,{user:3})).pedido;
+                assert.equal(linked.autorizacion_aceptada,true);
+                assert.equal(linked.formulas.length,1);
+                for (const solicitud of [id,origin])
+                    assert.deepEqual(await request('/dispensacion/solicitudes/'+solicitud+'/documentos?tipo=autorizacion',{user:3,binary:true}),pdfIps);
+                const {rows:[events]}=await memory.query(`SELECT count(*)::int AS total FROM dispensacion_eventos
+                    WHERE solicitud_id=$1 AND accion='AUTORIZACION_VINCULADA_A_FORMULA'`,[origin]);
+                assert.equal(events.total,1);
             }
         });
     } finally {

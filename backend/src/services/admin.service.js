@@ -1,5 +1,5 @@
 
-const fs = require("fs/promises");
+const storage = require("./private-object-storage");
 const path = require("path");
 const bcrypt = require("bcrypt");
 const adminRepository = require("../repositories/admin.repository");
@@ -8,7 +8,6 @@ const {
     validarCrearCuenta
 } = require("../validators/admin.validator");
 
-const UPLOAD_DIR = require("../config/formulas-privadas");
 
 async function listarPedidos() {
     return adminRepository.pedidos();
@@ -118,15 +117,8 @@ async function eliminarCuenta(idEntrada, idAdministrador) {
             continue;
         }
 
-        const ruta = path.resolve(UPLOAD_DIR, nombre);
-
-        if (!ruta.startsWith(UPLOAD_DIR + path.sep)) {
-            console.error("Ruta fuera del directorio de fórmulas; se omite.");
-            continue;
-        }
-
         try {
-            await fs.unlink(ruta);
+            await storage.remove(nombre);
         } catch (error) {
             if (error.code !== "ENOENT") {
                 // La cuenta ya fue eliminada; registrar el archivo pendiente

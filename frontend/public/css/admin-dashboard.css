@@ -1,23 +1,23 @@
 ﻿body.ad-workspace.role-dashboard:has(#adminView) {
-    --admin-green: #008b80; --ad-bg: #f2f7fb; --ad-ink: #10243d;
-    --ad-muted: #50677e; --ad-line: #dce6ef;
+    --admin-green: #006B4F; --ad-bg: #F5F7F8; --ad-ink: #0F172A;
+    --ad-muted: #475569; --ad-line: #DCE8E0;
     font-family: Inter, "Segoe UI", system-ui, sans-serif;
 }
-body.ad-workspace.role-dashboard:has(#adminView) .ad-sidebar { background: #08243c; }
+body.ad-workspace.role-dashboard:has(#adminView) .ad-sidebar { background: #06382F; }
 body.ad-workspace.role-dashboard:has(#adminView) .ad-sidebar nav a {
     color: #e5eff8; border-radius: 11px; transition: background .18s ease;
 }
 body.ad-workspace.role-dashboard:has(#adminView) .ad-sidebar nav a:hover,
-body.ad-workspace.role-dashboard:has(#adminView) .ad-sidebar nav a[aria-current="page"] { background: #008b99; color: white; }
+body.ad-workspace.role-dashboard:has(#adminView) .ad-sidebar nav a[aria-current="page"] { background: #107555; color: #FFFFFF; }
 body.ad-workspace.role-dashboard:has(#adminView) .ad-main { max-width: none; padding: 1rem clamp(1rem, 2vw, 2rem) 2rem; }
 body.ad-workspace.role-dashboard:has(#adminView) .ad-topbar {
     min-height: 4.5rem; align-items: center; padding: .65rem 1rem;
-    border: 1px solid var(--ad-line); border-radius: .9rem; background: #fff;
+    border: 1px solid var(--ad-line); border-radius: .9rem; background: #FFFFFF;
     box-shadow: 0 2px 8px #10243d08;
 }
 body.ad-workspace.role-dashboard:has(#adminView) .ad-heading {
     min-height: 6.5rem; margin: 1rem 0; padding: 1rem clamp(1rem, 2vw, 1.75rem);
-    border-radius: 1rem; background: linear-gradient(110deg, #075660, #008b80);
+    border-radius: 1rem; background: linear-gradient(110deg, #06382F, #006B4F);
     box-shadow: 0 8px 22px #07566020; color: white;
 }
 body.ad-workspace.role-dashboard:has(#adminView) .ad-heading :is(.ad-eyebrow, h1, p) { color: white; }
@@ -38,16 +38,16 @@ body.ad-workspace.role-dashboard:has(#adminView) #adminView .ad-stat:hover {
 }
 body.ad-workspace.role-dashboard:has(#adminView) #adminView .ad-stat > i {
     grid-row: 1 / span 3; display: grid; place-items: center; width: 3rem; height: 3rem;
-    margin: 0; border-radius: 50%; background: #e0f3f2; color: #008b80; font-size: 1.25rem;
+    margin: 0; border-radius: 50%; background: #EAF7F0; color: #006B4F; font-size: 1.25rem;
 }
 body.ad-workspace.role-dashboard:has(#adminView) #adminView .ad-stat > span {
     align-self: end; min-height: 2.4em; color: var(--ad-muted); font-size: .84rem; line-height: 1.2;
 }
 body.ad-workspace.role-dashboard:has(#adminView) #adminView .ad-stat > strong {
-    margin: 0; color: #10243d; font-size: clamp(1.6rem, 2vw, 2rem); line-height: 1.1;
+    margin: 0; color: #0F172A; font-size: clamp(1.6rem, 2vw, 2rem); line-height: 1.1;
 }
 body.ad-workspace.role-dashboard:has(#adminView) #adminView .ad-stat > a {
-    grid-column: 2; color: #087e78; font-size: .8rem; font-weight: 650; text-decoration: none;
+    grid-column: 2; color: #006B4F; font-size: .8rem; font-weight: 650; text-decoration: none;
 }
 body.ad-workspace.role-dashboard:has(#adminView) #adminView .ad-stat > a:hover { text-decoration: underline; }
 body.ad-workspace.role-dashboard:has(#adminView) #adminView .role-columns {
@@ -66,7 +66,7 @@ body.ad-workspace.role-dashboard:has(#adminView) #adminView .role-bars li > span
     display: flex; justify-content: space-between; gap: .75rem; color: var(--ad-muted);
 }
 body.ad-workspace.role-dashboard:has(#adminView) #adminView .role-bars li strong { color: var(--ad-ink); }
-body.ad-workspace.role-dashboard:has(#adminView) #adminView .role-bars li meter { height: 1rem; accent-color: #008b80; }
+body.ad-workspace.role-dashboard:has(#adminView) #adminView .role-bars li meter { height: 1rem; accent-color: #006B4F; }
 body.ad-workspace.role-dashboard:has(#adminView) #adminView .role-activity { max-height: 14rem; overflow-y: auto; }
 body.ad-workspace.role-dashboard:has(#adminView) #adminView .role-activity li {
     display: flex; justify-content: space-between; align-items: center; gap: .75rem; border-color: var(--ad-line);

@@ -14,9 +14,18 @@ function pageInfo(options, total) {
 }
 const {operacion}=require('./farmacia-operacion.rules');
 
+function operacionLegada(pedido) {
+    const condiciones = operacion(pedido);
+    if (!pedido.pagos?.some(pago => pago.estado === 'APROBADO' && pago.simulacion === false)) {
+        condiciones.bloqueos.push('PAGO_REAL_NO_APROBADO');
+        condiciones.siguienteEstado = null;
+    }
+    return condiciones;
+}
+
 function presentar(pedido) {
     const { pagos, direccion, ...publico } = pedido;
-    return { ...publico, ...(direccion !== undefined && pedido.tipo_entrega === 'DOMICILIO' ? { direccion } : {}), operacion: operacion(pedido) };
+    return { ...publico, ...(direccion !== undefined && pedido.tipo_entrega === 'DOMICILIO' ? { direccion } : {}), operacion: operacionLegada(pedido) };
 }
 async function listarPedidos(query = {}, actorId) {
     await validarFarmacia(actorId);
@@ -48,7 +57,7 @@ async function avanzarPedido(rawId, body, notify, actorId) {
     if (pedido.estado !== body.estadoActual || SIGUIENTE[pedido.estado] !== body.estado) {
         throw Object.assign(new Error('El estado cambió. Actualiza la lista antes de continuar.'), { status: 409 });
     }
-    if (!operacion(pedido).siguienteEstado) throw Object.assign(new Error('Operación bloqueada: se exige pago real aprobado y medicamentos sin validación farmacéutica pendiente o desconocida.'), { status: 409 });
+    if (!operacionLegada(pedido).siguienteEstado) throw Object.assign(new Error('Operación bloqueada: se exige pago real aprobado y medicamentos sin validación farmacéutica pendiente o desconocida.'), { status: 409 });
     const siguiente = SIGUIENTE[pedido.estado];
     const { count, destinatarios } = await repository.avanzarPedido(id, pedido.estado, siguiente, actorId);
     if (!count) throw Object.assign(new Error('La solicitud o sus condiciones cambiaron. Actualiza la lista.'), { status: 409 });

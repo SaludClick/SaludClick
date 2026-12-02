@@ -1,11 +1,9 @@
 const { PublicError, publicMessage } = require("../utils/public-error");
-const fs = require("fs/promises");
-const path = require("path");
+const storage = require("../services/private-object-storage");
 const crypto = require("crypto");
 const repo = require("../repositories/formula.repository");
 const { scanBuffer } = require("../services/private-file-scanner.service");
 
-const UPLOAD_DIR = require("../config/formulas-privadas");
 const ALLOWED = new Set(["application/pdf","image/jpeg","image/png","image/webp"]);
 const MAX = 5 * 1024 * 1024;
 
@@ -37,10 +35,9 @@ async function crear(req,res) {
             const ext = mime === "application/pdf" ? ".pdf" : mime === "image/png" ? ".png" : mime === "image/webp" ? ".webp" : ".jpg";
             await scanBuffer(buffer, ext);
         }
-        await fs.mkdir(UPLOAD_DIR,{recursive:true,mode:0o700});
         const ext = mime==="application/pdf"?".pdf":mime==="image/png"?".png":mime==="image/webp"?".webp":".jpg";
         const stored = `${crypto.randomUUID()}${ext}`;
-        await fs.writeFile(path.join(UPLOAD_DIR,stored),buffer,{flag:"wx",mode:0o600});
+        await storage.write(stored,buffer,mime);
         const id=await repo.crear({usuarioId:req.usuario.id,nombreArchivo:stored,nombreOriginal:String(nombre).slice(0,180),tipoMime:mime,tamano:buffer.length,descripcion});
         res.status(201).json({ok:true,mensaje:"Fórmula cargada correctamente.",formula:{id,nombre:String(nombre).slice(0,180),estado:"PENDIENTE"}});
     } catch(e) { res.status(e.status || 400).json({ok:false,mensaje:publicMessage(e,"No se pudo cargar la fórmula.")}); }
@@ -53,13 +50,17 @@ async function ver(req,res){
         if (!ALLOWED.has(f.tipo_mime) || !/^[a-z0-9][a-z0-9._-]*$/i.test(f.nombre_archivo)) {
             return res.sendStatus(404);
         }
-        const directory = await fs.realpath(UPLOAD_DIR);
-        const file = path.join(directory, f.nombre_archivo);
-        if (await fs.realpath(file) !== file || !(await fs.stat(file)).isFile()) return res.sendStatus(404);
+        const file = await storage.locate(f.nombre_archivo);
+        if (!file) return res.sendStatus(404);
         res.setHeader("Content-Type",f.tipo_mime); res.setHeader("Content-Disposition",`inline; filename="${String(f.nombre_original).replace(/["\r\n]/g,"_")}"`);
         res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
-        res.sendFile(file);
-    }catch(e){res.status(404).json({ok:false,mensaje:"No se pudo abrir la fórmula."});}
+        res.setHeader("Cache-Control", "no-store");
+        if (storage.remote()) return await storage.send(req, res, file);
+        res.sendFile(file, { cacheControl: false });
+    }catch(e){
+        res.removeHeader("Content-Disposition");
+        res.status(e.status === 503 ? 503 : 404).json({ok:false,mensaje:"No se pudo abrir la fórmula."});
+    }
 }
 async function adminList(req,res){try{res.json({ok:true,formulas:await repo.listarAdmin()});}catch(e){res.status(500).json({ok:false,mensaje:"No se pudieron cargar las fórmulas."});}}
 async function adminEstado(req,res){try{const estado=String(req.body.estado||"");if(!["PENDIENTE","VALIDADA","RECHAZADA"].includes(estado))throw new PublicError("Estado inválido.");await repo.actualizarEstado(Number(req.params.id),estado);res.json({ok:true,mensaje:"Estado actualizado."});}catch(e){res.status(400).json({ok:false,mensaje:publicMessage(e,"No se pudo actualizar la fórmula.")});}}

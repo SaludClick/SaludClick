@@ -57,7 +57,7 @@
     padding: 0;
     border: 1px solid var(--admin-border, var(--ad-line));
     border-radius: 10px;
-    background: #fff;
+    background: #FFFFFF;
     color: var(--admin-green, var(--ad-green));
     cursor: pointer;
 }

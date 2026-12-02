@@ -30,6 +30,7 @@ COPY --from=build /tmp/clamav.deb /tmp/clamav.deb
 COPY --chown=node:node container-entrypoint.sh /usr/local/bin/container-entrypoint.sh
 RUN dpkg -i /tmp/clamav.deb \
     && rm /tmp/clamav.deb \
+    && sed -i 's/\r$//' /usr/local/bin/container-entrypoint.sh \
     && chmod 0755 /usr/local/bin/container-entrypoint.sh \
     && mkdir -p /var/lib/clamav /tmp/clamav /var/data/saludclick \
     && chown -R node:node /var/lib/clamav /tmp/clamav /var/data/saludclick \
@@ -40,3 +41,4 @@ ENV NODE_ENV=production \
     PRIVATE_UPLOADS_DIR=/var/data/saludclick
 EXPOSE 10000
 ENTRYPOINT ["/usr/bin/tini", "-g", "--", "/usr/local/bin/container-entrypoint.sh"]
+CMD ["node", "server.js"]

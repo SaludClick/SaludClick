@@ -14,6 +14,8 @@ before(async()=>{
     await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261117180000_farmacia_inventario_propio/migration.sql'),'utf8'));
     await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261117200000_farmacia_ingreso_referencia_unica/migration.sql'),'utf8'));
     await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261118230000_medicamento_stock_minimo/migration.sql'),'utf8'));
+    await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261124010000_stock_dispensacion/migration.sql'),'utf8'));
+    await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261201230000_dispensacion_evidencias_independientes/migration.sql'),'utf8'));
     require.cache[require.resolve('../src/config/database')].exports=fixture.pool;
     const notificationRows=async()=> (await db.query('SELECT * FROM notificaciones_farmacia')).rows;
     const medRows=async()=> (await db.query('SELECT m.*,json_build_object(\'nombre\',c.nombre) AS categoria FROM medicamentos m JOIN categorias c ON c.id=m.categoria_id')).rows;
@@ -859,13 +861,13 @@ test('E2E Farmacia: acepta autorización sin medicamentos, asigna entrega real y
     const env=['FARMACIA_OPERACION_ENABLED','FARMACIA_SOLICITUDES_ENABLED','DISPENSACION_ETAPAS_ENABLED','PRIVATE_UPLOADS_DIR'];
     const previous=env.map(key=>process.env[key]);
     const uploadDir=await fs.promises.mkdtemp(path.join(require('node:os').tmpdir(),'saludclick-e2e-farmacia-'));
-    let browser;
+    let browser, formulaPath;
     process.env.FARMACIA_OPERACION_ENABLED='true';
     process.env.FARMACIA_SOLICITUDES_ENABLED='true';
     process.env.DISPENSACION_ETAPAS_ENABLED='true';
     process.env.PRIVATE_UPLOADS_DIR=uploadDir;
     try {
-        await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261124010000_stock_dispensacion/migration.sql'),'utf8'));
+        await db.exec("UPDATE eps_farmacias SET activa=true WHERE eps_id='A' AND farmacia_id=3; UPDATE farmacia_rutas_eps SET activa=true WHERE eps_id='A' AND farmacia_id=3");
         await db.query("INSERT INTO roles(id,nombre) VALUES(5,'DOMICILIARIO') ON CONFLICT(id) DO NOTHING");
         await db.query(`INSERT INTO usuarios(id,nombre,apellido,correo,password,rol_id,estado)
             VALUES(7,'Clinica','Prueba','clinica-e2e@test','hash',4,'ACTIVO'),(8,'Repartidor','Prueba','repartidor-e2e@test','hash',5,'ACTIVO')`);
@@ -917,49 +919,30 @@ test('E2E Farmacia: acepta autorización sin medicamentos, asigna entrega real y
         await evaluate("document.querySelector('.farmacia-order [data-detail]').click()");
         try { await until(()=>evaluate("document.querySelector('#farmaciaSolicitudDetalle')?.open===true && document.querySelector('#farmaciaSolicitudDetalleContent').textContent.includes('autorizacion-e2e.pdf')")); }
         catch(error) { throw new Error(`${error.message}; browser=${JSON.stringify(browser.errores)}; http=${JSON.stringify(trace.slice(-15))}`); }
-        assert.equal(await evaluate("document.querySelector('#farmaciaSolicitudDetalleContent').textContent.includes('Aceptar autorización')"),true);
-        await evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].find(b=>b.textContent==='Quitar')?.click()");
-        await evaluate("document.querySelector('#farmaciaSolicitudDetalleContent input[type=checkbox]').click()");
-        assert.equal(await evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].find(b=>b.textContent==='Aceptar autorización').disabled"),false);
-        await click('Aceptar autorización');
+        assert.equal(await evaluate("!!document.querySelector('#farmaciaSolicitudDetalleContent input[type=checkbox]')"),false);
+        await evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].find(b=>b.textContent==='Aceptar').click()");
         await until(async()=> (await db.query('SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0]?.estado==='AUTORIZADA');
         assert.equal((await db.query('SELECT count(*)::int AS n FROM detalle_solicitud WHERE solicitud_id=$1',[solicitudId])).rows[0].n,1);
 
-        await until(()=>evaluate("!!document.querySelector('#farmaciaSolicitudDetalleContent input[type=search]')"));
-        await evaluate("(()=>{const i=document.querySelector('#farmaciaSolicitudDetalleContent input[type=search]');i.value='aceta';i.dispatchEvent(new Event('input',{bubbles:true}))})()");
-        await until(()=>evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].some(b=>b.textContent.includes('Acetaminofén · 10 disponibles'))"));
-        await click('Acetaminofén · 10 disponibles');
-        await evaluate("(()=>{const q=document.querySelector('#farmaciaSolicitudDetalleContent input[type=number]');q.value='2';q.dispatchEvent(new Event('input',{bubbles:true}))})()");
-        await evaluate("(()=>{window.__apiFailures=[];const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(!response.ok)window.__apiFailures.push({url:String(args[0]),status:response.status,body:await response.clone().text()});return response}})()");
-        await click('Guardar medicamentos y preparar');
-        try {
-            await until(async()=> (await db.query('SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0]?.estado==='ASIGNADA');
-        } catch(error) {
-            throw new Error(`${error.message}; etapa=${JSON.stringify((await db.query('SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0])}; failures=${JSON.stringify(await evaluate('window.__apiFailures'))}; http=${JSON.stringify(trace.slice(-12))}`);
-        }
-        await until(()=>evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].some(b=>b.textContent==='Preparar pedido'&&!b.disabled)"));
-        await click('Preparar pedido');
-        await until(async()=> (await db.query('SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0]?.estado==='PREPARADA');
-        assert.equal((await db.query('SELECT stock FROM medicamentos WHERE id=1')).rows[0].stock,8);
-        await until(()=>evaluate("!!document.querySelector('#farmaciaSolicitudDetalleContent select option[value=\"8\"]')"));
-        await evaluate("(()=>{const s=document.querySelector('#farmaciaSolicitudDetalleContent select');s.value='8';s.dispatchEvent(new Event('change',{bubbles:true}))})()");
-        await click('Enviar al domiciliario');
+        await until(()=>evaluate("!!document.querySelector('#farmaciaSolicitudDetalleContent [data-formula-editor] select option[value=\"8\"]')"));
+        await evaluate("(()=>{const f=document.querySelector('#farmaciaSolicitudDetalleContent [data-formula-editor]');const q=f.querySelector('input[type=number]');q.value='2';q.dispatchEvent(new Event('input',{bubbles:true}));const s=f.querySelector('select');s.value='8';s.dispatchEvent(new Event('change',{bubbles:true}));[...f.querySelectorAll('button')].find(b=>b.textContent==='Enviar pedido').click()})()");
         await until(async()=> (await db.query('SELECT estado,domiciliario_id FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0]?.estado==='EN_REPARTO');
         assert.equal((await db.query('SELECT domiciliario_id FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0].domiciliario_id,8);
 
         await open('/pages/domiciliario.html');
-        await until(()=>evaluate("document.querySelector('#visitasAsignadas').textContent.includes('Acetaminofén × 2')"));
-        assert.match(await evaluate("document.querySelector('#visitasAsignadas').textContent"),/Ana Uno/);
+        await until(()=>evaluate("!!document.querySelector('#visitasAsignadas button')"));
+        assert.doesNotMatch(await evaluate("document.querySelector('#visitasAsignadas').textContent"),/Ana Uno|Acetaminofén/);
         assert.match(await evaluate("document.querySelector('#visitasAsignadas').textContent"),/Dirección ficticia 123/);
         await click('Aceptar pedido e iniciar entrega');
         await until(()=>evaluate("document.querySelector('#evidenciaAsignada select')?.options.length===2"));
         const encodedPdf=pdf.toString('base64');
-        await evaluate(`(()=>{const f=document.querySelector('#evidenciaAsignada');f.elements.entrega.value=f.elements.entrega.options[1].value;f.elements.entrega.dispatchEvent(new Event('change',{bubbles:true}));const r=document.querySelector('#visitasEnCamino select[data-visita]');r.value='ENTREGADA';r.dispatchEvent(new Event('change',{bubbles:true}));const d=new DataTransfer();d.items.add(new File([Uint8Array.from(atob(${JSON.stringify(encodedPdf)}),c=>c.charCodeAt(0))],'evidencia-e2e.pdf',{type:'application/pdf'}));f.elements.evidencia.files=d.files;f.elements.evidencia.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await evaluate(`(()=>{const f=document.querySelector('#evidenciaAsignada');f.elements.entrega.value=f.elements.entrega.options[1].value;f.elements.entrega.dispatchEvent(new Event('change',{bubbles:true}));f.elements.cedula.value='100';f.elements.cedula.dispatchEvent(new Event('input',{bubbles:true}));const r=document.querySelector('#visitasEnCamino select[data-visita]');r.value='ENTREGADA';r.dispatchEvent(new Event('change',{bubbles:true}));const d=new DataTransfer();d.items.add(new File([Uint8Array.from(atob(${JSON.stringify(encodedPdf)}),c=>c.charCodeAt(0))],'evidencia-e2e.pdf',{type:'application/pdf'}));f.elements.evidencia.files=d.files;f.elements.evidencia.dispatchEvent(new Event('change',{bubbles:true}));})()`);
         assert.equal(await evaluate("document.querySelector('#evidenciaAsignada button[type=submit]').disabled"),false);
         await evaluate("document.querySelector('#evidenciaAsignada').requestSubmit()");
         await until(async()=> (await db.query('SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0]?.estado==='ENTREGADA');
         const finalStock=(await db.query('SELECT stock FROM medicamentos WHERE id=1')).rows[0].stock;
         assert.equal(finalStock,8);
+        assert.deepEqual((await db.query("SELECT accion FROM dispensacion_eventos WHERE solicitud_id=$1 AND accion IN ('PREPARAR','ASIGNAR_VISITA') ORDER BY fecha",[solicitudId])).rows.map(e=>e.accion),['PREPARAR','ASIGNAR_VISITA']);
         const proof=(await db.query('SELECT id,nombre,contenido FROM dispensacion_adjuntos WHERE solicitud_id=$1',[solicitudId])).rows[0];
         assert.equal(proof.nombre,'evidencia-e2e.pdf');
         assert.deepEqual(Buffer.from(proof.contenido),pdf);
@@ -968,7 +951,7 @@ test('E2E Farmacia: acepta autorización sin medicamentos, asigna entrega real y
         await until(()=>evaluate(`document.querySelector('#historialEntregas details[data-entrega]')?.textContent.includes('evidencia-e2e.pdf')`));
         const history=await evaluate("document.querySelector('#historialEntregas details[data-entrega]').textContent");
         assert.match(history,/Ana Uno/);assert.match(history,/100/);assert.match(history,/Acetaminofén × 2/);assert.match(history,/Repartidor/i);
-        await evaluate("(()=>{const b=[...document.querySelectorAll('#historialEntregas [data-entrega] .delivery-documents button')].find(x=>x.textContent==='Descargar PDF');if(!b)throw Error('No está la descarga de evidencia');b.click()})()");
+        await evaluate("(()=>{const b=[...document.querySelectorAll('#historialEntregas [data-entrega] .delivery-documents button')].find(x=>x.textContent==='Descargar comprobante de entrega');if(!b)throw Error('No está la descarga de evidencia');b.click()})()");
         try { await until(async()=>trace.some(row=>row.url.includes(`/solicitudes/${solicitudId}/adjuntos/${proof.id}`)&&row.status===200)); }
         catch(error) { throw new Error(`${error.message}; proof=${proof.id}; http=${JSON.stringify(trace.slice(-12))}`); }
     } finally {
@@ -984,30 +967,28 @@ test('E2E Domiciliario: evidencia sin pedido se recibe en Farmacia e IPS y permi
     process.env.DISPENSACION_ETAPAS_ENABLED='true';
     let browser;
     try{
-        await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261124010000_stock_dispensacion/migration.sql'),'utf8'));
-        await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261201230000_dispensacion_evidencias_independientes/migration.sql'),'utf8'));
         await db.query("INSERT INTO roles(id,nombre) VALUES(5,'DOMICILIARIO') ON CONFLICT(id) DO NOTHING");
         await db.query(`INSERT INTO usuarios(id,nombre,apellido,correo,password,rol_id,estado)
-            VALUES(7,'Repartidor','Independiente','repartidor-independiente@test','hash',5,'ACTIVO'),
-                  (8,'Clinico','IPS','clinico-independiente@test','hash',4,'ACTIVO')`);
+            VALUES(17,'Repartidor','Independiente','repartidor-independiente@test','hash',5,'ACTIVO'),
+                  (18,'Clinico','IPS','clinico-independiente@test','hash',4,'ACTIVO')`);
         await db.query("INSERT INTO ips_eps(ips_id,eps_id,activa) VALUES('ips-a','A',true) ON CONFLICT(ips_id,eps_id) DO UPDATE SET activa=true");
-        await db.query("INSERT INTO ips_accesos(usuario_id,ips_id,activo,responsable,clinico) VALUES(8,'ips-a',true,false,true)");
+        await db.query("INSERT INTO ips_accesos(usuario_id,ips_id,activo,responsable,clinico) VALUES(18,'ips-a',true,false,true)");
         await db.query(`INSERT INTO farmacia_personal_dispensacion(usuario_id,farmacia_id,perfil,activo)
-            VALUES(3,3,'RESPONSABLE',true),(7,3,'DOMICILIARIO',true)`);
+            VALUES(3,3,'RESPONSABLE',true),(17,3,'DOMICILIARIO',true) ON CONFLICT (usuario_id) DO UPDATE SET activo=true`);
         const countBefore=(await db.query('SELECT count(*)::int AS n FROM solicitudes')).rows[0].n;
         const stockBefore=(await db.query('SELECT stock FROM medicamentos WHERE id=1')).rows[0].stock;
         const pdfDoc=await PDFDocument.create();pdfDoc.addPage();
         const pdf=Buffer.from(await pdfDoc.save());
         const png=await require('sharp')({create:{width:2,height:2,channels:3,background:{r:12,g:120,b:70}}}).png().toBuffer();
         const tokens={};
-        for(const [id,role] of [[3,3],[7,5],[8,4]]){
+        for(const [id,role] of [[3,3],[17,5],[18,4]]){
             const row=(await db.query('SELECT session_version FROM usuarios WHERE id=$1',[id])).rows[0];
             tokens[role]=jwt.sign({id,rol:role,sv:row.session_version},'farmacia-integral-isolated',{expiresIn:'1h'});
         }
         browser=await abrirEdge();
         const {send,evaluate,until}=browser;
         await send('Network.setBlockedURLs',{urls:['https://*']});
-        await send('Page.addScriptToEvaluateOnNewDocument',{source:`const role=location.pathname.endsWith('/domiciliario.html')?5:location.pathname.endsWith('/ips.html')?4:3;const id={3:3,4:8,5:7}[role];sessionStorage.setItem('saludclick_token',${JSON.stringify(tokens)}[role]);sessionStorage.setItem('saludclick_user',JSON.stringify({id,rol:role,nombre:'Prueba'}));`});
+        await send('Page.addScriptToEvaluateOnNewDocument',{source:`const role=location.pathname.endsWith('/domiciliario.html')?5:location.pathname.endsWith('/ips.html')?4:3;const id={3:3,4:18,5:17}[role];sessionStorage.setItem('saludclick_token',${JSON.stringify(tokens)}[role]);sessionStorage.setItem('saludclick_user',JSON.stringify({id,rol:role,nombre:'Prueba'}));`});
         const open=route=>send('Page.navigate',{url:origin+route});
         await open('/pages/domiciliario.html');
         await until(()=>evaluate("!!document.querySelector('#evidenciaAsignada input[name=evidencia]') && document.querySelector('#visitasAsignadas')?.textContent.includes('No tienes pedidos asignados')"));
@@ -1026,7 +1007,7 @@ test('E2E Domiciliario: evidencia sin pedido se recibe en Farmacia e IPS y permi
         assert.deepEqual(Buffer.from(files.find(f=>f.nombre.endsWith('.png')).contenido),png);
         assert.equal((await db.query('SELECT count(*)::int AS n FROM solicitudes')).rows[0].n,countBefore);
         assert.equal((await db.query('SELECT stock FROM medicamentos WHERE id=1')).rows[0].stock,stockBefore);
-        for(const [id,role] of [[3,3],[8,4]]){
+        for(const [id,role] of [[3,3],[18,4]]){
             const headers={Authorization:'Bearer '+tokens[role],'Content-Type':'application/json'};
             const listed=await fetch(origin+'/api/dispensacion/evidencias-sin-pedido?pagina=1',{headers});
             assert.equal(listed.status,200);const data=await listed.json();
@@ -1039,13 +1020,14 @@ test('E2E Domiciliario: evidencia sin pedido se recibe en Farmacia e IPS y permi
         const patientSession=(await db.query('SELECT session_version FROM usuarios WHERE id=2')).rows[0].session_version;
         const patientToken=jwt.sign({id:2,rol:2,sv:patientSession},'farmacia-integral-isolated',{expiresIn:'1h'});
         assert.equal((await request('/dispensacion/evidencias-sin-pedido',{id:2,role:2,auth:patientToken})).status,403);
-        for(const [route,role] of [['/pages/farmacia-solicitudes.html',3],['/pages/ips.html',4]]){
+        for(const route of ['/pages/farmacia-solicitudes.html','/pages/ips.html']){
             await open(route);
-            await until(()=>evaluate("document.querySelectorAll('#historialEntregas details[data-entrega]').length===2 && [...document.querySelectorAll('#historialEntregas details[data-entrega]')].every(x=>x.textContent.includes('Evidencia sin pedido asociado'))"));
-            await evaluate("[...document.querySelectorAll('#historialEntregas details[data-entrega] .delivery-documents button')].find(b=>b.textContent==='Visualizar evidencia sin pedido asociado').click()");
-            await until(async()=>trace.some(row=>row.url.includes('/evidencias-sin-pedido/')&&row.status===200&&row.url.includes('?')));
+            await until(()=>evaluate("[...document.querySelectorAll('#historialEntregas details[data-entrega]')].filter(x=>x.textContent.includes('Evidencia sin pedido asociado')).length===2"));
+            const before = trace.length;
+            await send('Runtime.evaluate',{userGesture:true,expression:"[...document.querySelectorAll('#historialEntregas details[data-entrega] .delivery-documents button')].find(b=>b.textContent==='Visualizar evidencia sin pedido asociado').click()"});
+            await until(async()=>trace.slice(before).some(row=>row.url.includes('/evidencias-sin-pedido/')&&row.status===200&&!row.url.includes('descarga=1')));
             await evaluate("[...document.querySelectorAll('#historialEntregas details[data-entrega] .delivery-documents button')].find(b=>b.textContent==='Descargar evidencia sin pedido asociado').click()");
-            await until(async()=>trace.some(row=>row.url.includes('/evidencias-sin-pedido/')&&row.status===200&&row.url.includes('descarga=1')));
+            await until(async()=>trace.slice(before).some(row=>row.url.includes('/evidencias-sin-pedido/')&&row.status===200&&row.url.includes('descarga=1')));
         }
     }finally{
         await browser?.cerrar();

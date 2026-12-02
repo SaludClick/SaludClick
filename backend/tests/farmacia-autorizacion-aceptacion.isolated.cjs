@@ -57,8 +57,8 @@ test('Farmacia acepta solo PDF IPS auténtico y vigente, queda lista para prepar
     await f.db.query(`INSERT INTO dispensaciones_etapas(solicitud_id,ips_id,farmacia_id,vence_at,estado,autorizadas,saldo,plan,
       autorizacion_pdf,autorizacion_nombre,autorizacion_actor_id,autorizacion_fecha)
       VALUES(4,'ips-a',3,$1,'DOCUMENTADA','{}','{}','[]',$2,'autorizacion-vigente.pdf',4,now())`, [expiry,pdf]);
-    const overPrescribed = (await f.repo.detalle(3,4)).pedido;
-    await assert.rejects(f.repo.guardarItemsFormula(3,4,{version:overPrescribed.version,items:[{medicamentoId:1,cantidad:2}]}), { codigo:'CANTIDADES_NO_AUTORIZADAS' });
+    const pending = (await f.repo.detalle(3,4)).pedido;
+    await assert.rejects(f.repo.guardarItemsFormula(3,4,{version:pending.version,items:[{medicamentoId:1,cantidad:2}]}), { codigo:'AUTORIZACION_NO_VIGENTE' });
     assert.equal((await f.db.query("SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=4")).rows[0].estado,'DOCUMENTADA');
 
     await f.db.exec("INSERT INTO solicitudes(id,usuario_id,estado,solo_formula) VALUES(5,2,'APROBADA',true); INSERT INTO detalle_solicitud(solicitud_id,medicamento_id,cantidad,precio,subtotal) VALUES(5,1,1,10,10)");
@@ -69,7 +69,7 @@ test('Farmacia acepta solo PDF IPS auténtico y vigente, queda lista para prepar
       autorizacion_pdf,autorizacion_nombre,autorizacion_actor_id,autorizacion_fecha)
       VALUES(5,'ips-a',3,$1,'DOCUMENTADA','{}','{}','[]',$2,'autorizacion-invalida.pdf',4,now())`, [expiry,Buffer.from('not a PDF')]);
     const invalid = (await f.repo.detalle(3,5)).pedido;
-    await assert.rejects(f.repo.guardarItemsFormula(3,5,{version:invalid.version,items:[{medicamentoId:1,cantidad:1}]}), { codigo:'AUTORIZACION_NO_VIGENTE' });
+    await assert.rejects(f.repo.aceptarAutorizacion(3,5,{version:invalid.version}), { codigo:'AUTORIZACION_NO_VIGENTE' });
     assert.equal((await f.db.query("SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=5")).rows[0].estado,'DOCUMENTADA');
   } finally {
     await f.db.close(); await fs.rm(dir,{recursive:true,force:true});

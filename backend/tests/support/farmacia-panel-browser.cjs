@@ -90,7 +90,7 @@ function createFixture() {
             res.end(JSON.stringify({ ok: false, mensaje: 'Fallo ficticio de indicador' }));
             return true;
         }
-        const filtered = fixture.pedidos.filter(p => (estado === 'todas' || (estado ? p.estado === estado : p.estado !== 'ENTREGADA')) &&
+        const filtered = fixture.pedidos.filter(p => (estado === 'todas' || (estado === 'activas' || !estado ? !['ENTREGADA','CANCELADA'].includes(p.estado) : p.estado === estado)) &&
             (!documento || p.usuario.cedula === documento));
         const pagina = Number(url.searchParams.get('pagina') || 1);
         res.end(JSON.stringify({ ok: true, resumen: summary(fixture.pedidos), pedidos: filtered.slice((pagina - 1) * 25, pagina * 25).map(operation),
@@ -140,7 +140,7 @@ async function testTransitions({ t, fixture, evaluate, go, click, until }) {
             await openApproved();
             await click('#ordersNext');
             await until(() => evaluate('document.querySelectorAll(".farmacia-order").length === 6'));
-            await click('.farmacia-order button');
+            await click('.farmacia-order-actions button');
             await click('#farmaciaSolicitudConfirmar');
             await until(countsReady);
             await until(() => evaluate('document.querySelectorAll(".farmacia-order").length === 6 && document.querySelector("#ordersPage").textContent.includes("2 de 2")'));
@@ -151,7 +151,7 @@ async function testTransitions({ t, fixture, evaluate, go, click, until }) {
         fixture.reset(); fixture.conflict = true;
         try {
             await openApproved();
-            await click('.farmacia-order button');
+            await click('.farmacia-order-actions button');
             await click('#farmaciaSolicitudConfirmar');
             await until(() => evaluate('document.querySelector("#farmaciaMessage").textContent.includes("Lista actualizada")'));
             assert.equal(await evaluate('document.querySelector(".farmacia-order").dataset.status'), 'PREPARANDO');
@@ -163,11 +163,11 @@ async function testTransitions({ t, fixture, evaluate, go, click, until }) {
         fixture.reset(); fixture.failAfterPatch = true;
         try {
             await openApproved();
-            await click('.farmacia-order button');
+            await click('.farmacia-order-actions button');
             await click('#farmaciaSolicitudConfirmar');
             await until(() => evaluate('document.querySelector("#retryFarmaciaOrders").hidden === false'));
             await until(() => evaluate('document.querySelector("#farmaciaMessage").textContent.includes("se actualiz")'));
-            assert.equal(await evaluate('document.querySelectorAll(".farmacia-order button").length'), 0);
+            assert.equal(await evaluate('document.querySelectorAll("#farmaciaOrders .farmacia-order-actions button").length'), 0);
             assert.equal(fixture.patches, 1);
             fixture.failQueries = false;
             await click('#retryFarmaciaOrders');
@@ -181,9 +181,9 @@ async function testTransitions({ t, fixture, evaluate, go, click, until }) {
         fixture.reset(); fixture.holdPatch = true;
         try {
             await openApproved();
-            await evaluate(`const button=document.querySelector('.farmacia-order button');button.focus();button.click();button.click();document.querySelector('#farmaciaSolicitudConfirmar').click();document.querySelector('#farmaciaSolicitudConfirmar').click();`);
+            await evaluate(`const button=document.querySelector('.farmacia-order-actions button');button.focus();button.click();button.click();document.querySelector('#farmaciaSolicitudConfirmar').click();document.querySelector('#farmaciaSolicitudConfirmar').click();`);
             await until(() => fixture.patches === 1 && !!fixture.releasePatch);
-            assert.equal(await evaluate('document.querySelector(".farmacia-order button").disabled'), true);
+            assert.equal(await evaluate('document.querySelector(".farmacia-order-actions button").disabled'), true);
             await evaluate('document.querySelector("#refreshFarmacia").focus()');
             fixture.releasePatch();
             await until(countsReady);
@@ -225,7 +225,7 @@ async function testNavigation({ t, fixture, evaluate, go, click, until, send }) 
             await until(() => evaluate('document.querySelectorAll(".farmacia-order").length === 25'));
             assert.equal(await evaluate('document.querySelector("#menuToggle").getAttribute("aria-expanded")'), 'false');
             assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth'), true);
-            await evaluate('document.querySelector(".farmacia-order button").focus()');
+            await evaluate('document.querySelector(".farmacia-order-actions button").focus()');
             assert.notEqual(await evaluate('getComputedStyle(document.activeElement).outlineStyle'), 'none');
             await capture(send, 'pedidos-movil');
         } finally { fixture.enabled = false; await send('Emulation.clearDeviceMetricsOverride'); }

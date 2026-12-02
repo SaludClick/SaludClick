@@ -1,7 +1,7 @@
 .vitalix-page {
   width: min(1160px, calc(100% - 40px));
   margin: 38px auto 54px;
-  color: #173c31;
+  color: #0F172A;
 }
 
 .vitalix-heading {
@@ -17,7 +17,7 @@
   display: grid;
   flex: 0 0 auto;
   place-items: center;
-  color: #fff;
+  color: #FFFFFF;
   background: linear-gradient(145deg, #18a36e, #087b58);
 }
 
@@ -83,7 +83,7 @@
   overflow: hidden;
   border: 1px solid #dfebe4;
   border-radius: 22px;
-  background: #fff;
+  background: #FFFFFF;
   box-shadow: 0 18px 48px rgb(25 73 49 / 8%);
 }
 
@@ -101,7 +101,7 @@
 
 .vitalix-menu-heading h2 {
   margin: 5px 0 0;
-  color: #173c31;
+  color: #0F172A;
   font-size: 1.15rem;
 }
 
@@ -152,12 +152,12 @@
 .vitalix-option:hover {
   transform: translateY(-1px);
   border-color: #d7e9dd;
-  background: #fff;
+  background: #FFFFFF;
 }
 
 .vitalix-option.is-active {
   border-color: #b9dfc8;
-  background: #fff;
+  background: #FFFFFF;
   box-shadow: 0 5px 14px rgb(25 73 49 / 6%);
   color: #126644;
 }
@@ -181,7 +181,7 @@
   padding: clamp(20px, 3vw, 34px);
   background:
     radial-gradient(ellipse at 100% 0%, rgb(218 241 226 / 35%), transparent 48%),
-    #fff;
+    #FFFFFF;
 }
 
 .vitalix-welcome {
@@ -250,7 +250,7 @@
   padding: 15px 17px;
   border: 1px solid #e4ede7;
   border-radius: 4px 16px 16px 16px;
-  background: #fff;
+  background: #FFFFFF;
   box-shadow: 0 4px 14px rgb(25 73 49 / 4%);
 }
 
@@ -262,7 +262,7 @@
 
 .vitalix-message-content h3 {
   margin: 5px 0 9px;
-  color: #173c31;
+  color: #0F172A;
   font-size: 1rem;
 }
 
@@ -282,7 +282,7 @@
   border: 1px solid #128357;
   border-radius: 10px;
   background: #128357;
-  color: #fff;
+  color: #FFFFFF;
   font-size: 0.82rem;
   font-weight: 700;
   text-decoration: none;
@@ -505,7 +505,7 @@ body:has(.vitalix-widget) { padding-bottom: calc(88px + env(safe-area-inset-bott
   width: min(460px, calc(100vw - 32px)); max-width: none;
   height: min(740px, calc(100dvh - 32px)); max-height: calc(100dvh - 32px);
   padding: 0; margin: 0; border: 1px solid #b9dfc8; border-radius: 18px;
-  background: white; color: #173c31; box-shadow: 0 14px 50px #173c3140;
+  background: white; color: #0F172A; box-shadow: 0 14px 50px #173c3140;
   overflow: hidden;
 }
 .vitalix-dialog[open] { display: flex; flex-direction: column; }
@@ -558,7 +558,7 @@ body:has(.vitalix-widget) { padding-bottom: calc(88px + env(safe-area-inset-bott
 .vitalix-composer { display: grid; grid-template-columns: minmax(0, 1fr) 46px; min-width: 0; gap: 8px; flex: none; margin-top: 8px; }
 .vitalix-composer-with-clip { grid-template-columns: 46px minmax(0, 1fr) 46px; }
 .vitalix-public-composer { min-width: 0; flex: none; }
-.vitalix-composer input { box-sizing: border-box; min-width: 0; width: 100%; border: 1px solid #9dcbb5; border-radius: 12px; padding: 12px; font: inherit; font-size: 16px; background: white; color: #173c31; }
+.vitalix-composer input { box-sizing: border-box; min-width: 0; width: 100%; border: 1px solid #9dcbb5; border-radius: 12px; padding: 12px; font: inherit; font-size: 16px; background: white; color: #0F172A; }
 .vitalix-composer button { display: grid; place-items: center; flex: 0 0 46px; border: 0; border-radius: 12px; background: #087b58; color: white; cursor: pointer; }
 .vitalix-composer button:disabled { opacity: .55; cursor: default; }
 .vitalix-identity-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; overflow-wrap: anywhere; }

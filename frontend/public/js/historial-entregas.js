@@ -1,6 +1,6 @@
 import { apiFetch } from './api.js';
 import { checkAuthGuard } from './auth.js';
-import { accionesComprobante, descargarProtegido } from './farmacia-descargas.js';
+import { descargarProtegido } from './farmacia-descargas.js';
 import { estadoSolicitudFormula } from './pedido-temporal.js';
 
 const section = document.getElementById('historialEntregas');
@@ -12,14 +12,14 @@ function node(tag, text = '') {
     return element;
 }
 
-function documentActions(label, name, path, allowDownload = true) {
+function documentActions(label, name, path, allowDownload = true, verb = 'Ver') {
     const item = node('div');
     item.append(node('p', name ? label + ' · ' + name : label + ' no disponible.'));
     if (!name) return item;
     const status = node('p');
     status.setAttribute('role', 'status');
     for (const preview of allowDownload ? [true, false] : [true]) {
-        const button = node('button', preview ? 'Visualizar ' + label.toLowerCase() : 'Descargar ' + label.toLowerCase());
+        const button = node('button', preview ? verb + ' ' + label.toLowerCase() : 'Descargar ' + label.toLowerCase());
         button.type = 'button';
         button.addEventListener('click', async () => {
             button.disabled = true;
@@ -46,7 +46,7 @@ function deliveryCard(delivery, opened) {
         const documents=node('div');documents.className='delivery-documents';
         documents.append(node('h3','Evidencia recibida'),documentActions(
             'Evidencia sin pedido asociado',delivery.nombre,
-            '/api/dispensacion/evidencias-sin-pedido/'+encodeURIComponent(delivery.id)));
+            '/api/dispensacion/evidencias-sin-pedido/'+encodeURIComponent(delivery.id), true, 'Visualizar'));
         details.append(documents);
         return details;
     }
@@ -57,7 +57,7 @@ function deliveryCard(delivery, opened) {
         node('p', 'Documento: ' + ([delivery.tipo_documento, delivery.cedula].filter(Boolean).join(' ') || 'Sin registrar')),
         node('p', 'Fecha y hora de entrega: ' + when),
         node('p', 'Domiciliario: ' + (delivery.domiciliario || 'Sin domiciliario registrado')),
-        node('p', 'Estado del pedido: ' + estadoSolicitudFormula(delivery.estado)),
+        node('p', delivery.estado === 'ENTREGADA' ? 'Pedido entregado' : 'Estado del pedido: ' + estadoSolicitudFormula(delivery.estado)),
         node('h3', 'Medicamentos entregados')
     );
     const medicines = node('ul');
@@ -66,7 +66,7 @@ function deliveryCard(delivery, opened) {
 
     const documents = node('div');
     documents.className = 'delivery-documents';
-    documents.append(node('h3', 'Documentos PDF'));
+    documents.append(node('h3', 'Documentos de la entrega'));
     const path = '/api/dispensacion/solicitudes/' + delivery.solicitud_id + '/documentos?entrega=' + encodeURIComponent(delivery.clave);
     if (!delivery.formulas?.length) documents.append(documentActions('Fórmula médica'));
     for (const formula of delivery.formulas || []) {
@@ -74,9 +74,10 @@ function deliveryCard(delivery, opened) {
     }
     documents.append(documentActions('Autorización IPS', delivery.autorizacion_nombre, path + '&tipo=autorizacion'));
     if (delivery.comprobante) {
-        documents.append(node('p', 'Comprobante de entrega · ' + delivery.comprobante.nombre),
-            accionesComprobante(document, { ...delivery.comprobante, solicitud_id: delivery.solicitud_id }));
-    } else documents.append(node('p', 'Comprobante de entrega no disponible.'));
+        const proofPath = '/api/dispensacion/solicitudes/' + delivery.solicitud_id +
+            '/adjuntos/' + encodeURIComponent(delivery.comprobante.id) + '?tipo=comprobante';
+        documents.append(documentActions('Comprobante de entrega', delivery.comprobante.nombre, proofPath));
+    } else documents.append(documentActions('Comprobante de entrega'));
     details.append(documents);
     return details;
 }

@@ -10,4 +10,4 @@ umask 077
 printf 'DatabaseMirror database.clamav.net\nDatabaseDirectory %s\nDatabaseOwner node\n' "${CLAMAV_DB_DIR:-/tmp/clamav}" > "$freshclam_config"
 chown node:node "$freshclam_config"
 gosu node freshclam --config-file="$freshclam_config" --datadir="${CLAMAV_DB_DIR:-/tmp/clamav}" --daemon --checks=6 &
-exec gosu node node server.js
+exec gosu node "$@"

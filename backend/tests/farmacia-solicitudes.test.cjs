@@ -51,11 +51,14 @@ app.use(require('express').json());
 const { requireFarmacia } = require('../src/middlewares/farmacia.middleware');
 const { requireFarmaciaVigente } = require('../src/middlewares/farmacia-notificaciones.middleware');
 const controller = require('../src/controllers/farmacia.controller');
+app.get('/api/farmacia/verificar-acceso', requireFarmacia, requireFarmaciaVigente, (_req, res) => res.json({ok:true, solicitudesHabilitadas:true}));
 app.use('/api/farmacia/pedidos', requireFarmacia, requireFarmaciaVigente);
 app.get('/api/farmacia/pedidos', (req, res) => {
-    const { documento, ...query } = req.query;
-    // The legacy controller fixture has no document filter. Map its synthetic documents to order IDs.
-    if (documento) Object.defineProperty(req, 'query', { value: { ...query, id: documento } });
+    const { documento, estado, ...query } = req.query;
+    // Adapt the current screen's active filter and synthetic documents to the legacy controller.
+    if (estado !== 'activas') query.estado = estado;
+    if (documento) query.id = documento;
+    Object.defineProperty(req, 'query', { value: query });
     return controller.pedidos(req, res);
 });
 app.get('/api/farmacia/pedidos/:id', controller.detallePedido);
@@ -160,8 +163,8 @@ test('servidor deriva transiciones desde estado persistido; avanzar es consecuti
     assert.equal((await advance(2, 'APROBADA', 'PREPARANDO')).status, 409);
     assert.equal(orders[1].estado, 'PREPARANDO');
 });
-test('bloqueo de pagos simulados, fórmulas requeridas/desconocidas y solicitudes vacías', async () => {
-    const cases = [[61,'PAGO_REAL_NO_APROBADO'],[62,'VALIDACION_FARMACEUTICA_PENDIENTE'],[63,'REQUISITO_FORMULA_DESCONOCIDO'],[64,'SIN_MEDICAMENTOS']];
+test('la lectura y escritura legadas bloquean pagos simulados, fórmulas no validadas y solicitudes vacías', async () => {
+    const cases = [[61,'PAGO_REAL_NO_APROBADO'],[62,'VALIDACION_FARMACEUTICA_PENDIENTE'],[63,'VALIDACION_FARMACEUTICA_PENDIENTE'],[64,'SIN_MEDICAMENTOS']];
     for (const [id, reason] of cases) {
         const result = await request(`/${id}`); assert.equal(result.data.pedido.operacion.siguienteEstado, null); assert.ok(result.data.pedido.operacion.bloqueos.includes(reason));
         assert.equal((await advance(id)).status, 409); assert.equal(orders.find(row => row.id === id).estado, 'APROBADA');
@@ -210,10 +213,10 @@ test('navegador: búsqueda, detalle, confirmación/cancelación, bloqueos, error
         assert.ok(await evaluate(`document.querySelector('#farmaciaSolicitudDetalleContent').textContent.includes('Fórmula no disponible')`));
         assert.equal(await evaluate(`document.querySelectorAll('#farmaciaSolicitudDetalleContent img').length`), 0);
         await click('#farmaciaSolicitudCerrar');
-        await click('.farmacia-order button');
+        await click('.farmacia-order-actions button');
         assert.equal(orders[0].estado, 'APROBADA'); assert.equal(writes, 0);
         await click('#farmaciaSolicitudCancelar'); assert.equal(writes, 0);
-        await click('.farmacia-order button'); await click('#farmaciaSolicitudConfirmar');
+        await click('.farmacia-order-actions button'); await click('#farmaciaSolicitudConfirmar');
         await until(() => orders[0].estado === 'PREPARANDO');
         await until(() => evaluate(`document.querySelector('.farmacia-order h3')?.textContent.includes('En preparación')`));
         await send('Page.reload');

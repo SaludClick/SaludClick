@@ -16,14 +16,15 @@ async function incrementRedis(key, ttlMs) {
     if (!redisUrl) throw new Error("Redis rate-limit store is not configured.");
     if (!redisClient) {
         const { createClient } = require("redis");
-        redisClient = createClient({ url: redisUrl });
+        redisClient = createClient({
+            url: redisUrl,
+            disableOfflineQueue: true,
+            socket: { connectTimeout: 3000, reconnectStrategy: false }
+        });
         redisClient.on("error", () => {});
     }
-    if (!redisClient.isOpen) {
-        redisConnect ||= redisClient.connect().catch(error => {
-            redisConnect = null;
-            throw error;
-        });
+    if (!redisClient.isReady) {
+        redisConnect ||= redisClient.connect().finally(() => { redisConnect = null; });
         await redisConnect;
     }
     const [count, ttl] = await redisClient.eval(REDIS_INCREMENT, {

@@ -251,7 +251,7 @@ function iniciarAutorizaciones(home) {
     form.elements.pdf.addEventListener("change", () => {
         pdfName.textContent = form.elements.pdf.files[0]?.name || "Máximo 5 MB";
     });
-    let page, attempt, busy=false;
+    let page, attempt, busy=false, historyPaged=false;
     let options = [];
     let selectedPatient;
     let accessVersion = 0;
@@ -302,9 +302,10 @@ function iniciarAutorizaciones(home) {
                 link.href=`/pages/dispensacion.html?solicitud=${row.solicitud_id}`;
                 link.textContent="Revisar medicamentos";
                 action.append(link);
-            }else action.textContent=({RECHAZADA:"Rechazada",CANCELADA:"Cancelada"})[row.estado]||"Validada";
+            }else action.textContent=({AUTORIZADA:"Autorización aceptada",ASIGNADA:"Medicamentos seleccionados",PREPARADA:"Preparada",EN_REPARTO:"En reparto",ENTREGADA:"Entregada",PARCIAL:"Entrega parcial",RECHAZADA:"Rechazada",CANCELADA:"Cancelada"})[row.estado]||"Validada";
         }
         page=datos.siguiente;
+        historyPaged = Boolean(antes);
         older.hidden=!page;
         if (buscar) {
             if (datos.pacientes.length > 1) {
@@ -313,15 +314,15 @@ function iniciarAutorizaciones(home) {
             }
             selectedPatient = datos.pacientes[0];
             options = datos.opciones.filter(row => row.paciente_id === selectedPatient?.id);
-            if (selectedPatient) select.add(new Option("Enviar directamente a la farmacia asignada por la EPS", "directa"));
+            if (selectedPatient && !options.length) select.add(new Option("Enviar directamente a la farmacia asignada por la EPS", "directa"));
             for (const row of options) {
                 select.add(new Option(`#${row.id} · ${row.farmacia}`, row.id));
             }
-            if (selectedPatient) select.value = "directa";
+            if (selectedPatient && !options.length) select.value = "directa";
             showPatient(selectedPatient);
             sendFields.disabled = !selectedPatient;
             notice.textContent = selectedPatient
-                ? "Adjunta el PDF y establece su vigencia."
+                ? (options.length ? "Selecciona la solicitud que corresponde al PDF, adjúntalo y establece su vigencia." : "Adjunta el PDF y establece su vigencia.")
                 : "No hay un paciente con afiliación verificada para esta cédula.";
         }
         return true;
@@ -364,6 +365,9 @@ function iniciarAutorizaciones(home) {
             if(!file||!file.size||file.size>5242880||!/\.pdf$/i.test(file.name))throw new Error("Selecciona un PDF de hasta 5 MB.");
             const solicitud=form.elements.solicitud.value;
             const directa=solicitud==="directa";
+            if (!selectedPatient || (!directa && !options.some(row => String(row.id) === solicitud && row.paciente_id === selectedPatient.id))) {
+                throw new Error("Selecciona la solicitud que corresponde a este paciente.");
+            }
             const vence_at=new Date(form.elements.vence_at.value).toISOString();
             attempt ||= {key:crypto.randomUUID()};
             const contenido=await new Promise((resolve,reject)=>{
@@ -376,7 +380,7 @@ function iniciarAutorizaciones(home) {
                 : `/api/dispensacion/solicitudes/${solicitud}/etapas/ENVIAR_AUTORIZACION`;
             const receipt = await apiFetch(endpoint,{
                 method:"POST",headers:{"Idempotency-Key":attempt.key},
-                body:JSON.stringify({nombre:file.name,contenido,vence_at,...(directa && {paciente_id:selectedPatient.id})})
+                body:JSON.stringify({nombre:file.name,contenido,vence_at,paciente_id:selectedPatient.id})
             });
             const registered=receipt.datos?.solicitud_id;
             if (receipt?.ok !== true || !Number.isSafeInteger(registered) || registered < 1 ||
@@ -409,6 +413,11 @@ function iniciarAutorizaciones(home) {
             }
         });
     }
+    window.setInterval(() => {
+        if (!document.hidden && section.getClientRects().length && !searchFields.disabled && !busy && !historyPaged) {
+            void refresh();
+        }
+    }, 15000);
     return {
         refresh,
         suspend() {

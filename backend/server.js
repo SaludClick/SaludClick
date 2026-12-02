@@ -1,6 +1,6 @@
 const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, ".env") });
-const { productionConfigurationErrors, verifyPrivateUploadsMount } = require("./src/config/production-readiness");
+const { productionConfigurationErrors, verifyPrivateStorage } = require("./src/config/production-readiness");
 const configurationErrors = productionConfigurationErrors();
 if (configurationErrors.length) {
     console.error("Configuración de producción incompleta:");
@@ -12,6 +12,11 @@ const prisma = require("./src/config/prisma");
 const app = require("./src/app");
 const http = require("node:http");
 const { Server } = require("socket.io");
+if (process.env.RENDER === "true") {
+    const sharp = require("sharp");
+    sharp.cache(false);
+    sharp.concurrency(1);
+}
 const { attachChatSocket } = require("./src/sockets/chat.socket");
 const { getAllowedOrigins } = require("./src/config/cors");
 
@@ -35,8 +40,10 @@ require('./src/sockets/administrative.socket').attachAdministrativeSocket(io,app
 require('./src/sockets/farmacia-notificaciones.socket').attachFarmaciaNotifications(io, app);
 
 async function startServer() {
+    let dependency = "almacenamiento privado";
     try {
-        await verifyPrivateUploadsMount();
+        await verifyPrivateStorage();
+        dependency = "PostgreSQL";
         await pool.query("SELECT 1");
         console.log("✅ Conexión a PostgreSQL exitosa");
         await prisma.$connect();
@@ -48,7 +55,7 @@ async function startServer() {
             );
         });
     } catch (error) {
-        console.error("❌ Error conectando a PostgreSQL:");
+        console.error(`No se pudo iniciar el backend. Dependencia: ${dependency}.`);
         console.error(`${error.name}${error.code ? ` (${error.code})` : ""}`);
 
         process.exitCode = 1;

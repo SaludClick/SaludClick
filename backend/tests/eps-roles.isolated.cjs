@@ -28,7 +28,12 @@ test(
       });
     let pool, db, server, browser;
     try {
-      assert.equal(process.env.FARMACIA_OPERACION_ENABLED, 'false');
+      const previousOperation = process.env.FARMACIA_OPERACION_ENABLED;
+      process.env.FARMACIA_OPERACION_ENABLED = 'false';
+      t.after(() => {
+        if (previousOperation === undefined) delete process.env.FARMACIA_OPERACION_ENABLED;
+        else process.env.FARMACIA_OPERACION_ENABLED = previousOperation;
+      });
       const migrations = path.resolve(__dirname, '../prisma/migrations');
       for (const name of fs.readdirSync(migrations).sort()) {
         if (name > '20261116173000_eps_notificaciones') break;
@@ -36,6 +41,13 @@ test(
           await memory.exec("INSERT INTO roles(id,nombre) VALUES(2,'usuario')");
         }
         await memory.exec(fs.readFileSync(path.join(migrations, name, 'migration.sql'), 'utf8'));
+      }
+      await memory.exec(`CREATE TABLE farmacia_sesiones (
+        usuario_id integer PRIMARY KEY REFERENCES usuarios(id) ON DELETE RESTRICT,
+        revocadas_at timestamptz NOT NULL DEFAULT now()
+      )`);
+      for (const migration of ['20261123230000_google_subject','20261123233000_ips_entidades','20261123235000_revocacion_sesiones','20261123235500_alta_diferenciada','20261124000000_dispensacion_etapas','20261128010000_solicitud_solo_formula']) {
+        await memory.exec(fs.readFileSync(path.join(migrations, migration, 'migration.sql'), 'utf8'));
       }
       const pending = await memory.query("SELECT to_regclass('farmacia_catalogo_autorizaciones') AS tabla");
       assert.equal(pending.rows[0].tabla, null);
@@ -90,7 +102,7 @@ test(
           },
         });
       const token = (id) =>
-        jwt.sign({ id, rol: roleMap[id] }, process.env.JWT_SECRET, { expiresIn: '10m' });
+        jwt.sign({ id, rol: roleMap[id], sv: 1 }, process.env.JWT_SECRET, { expiresIn: '10m' });
       async function req(route, { id = 1, method = 'GET', body, status = 200, key, auth } = {}) {
         const r = await fetch(origin + '/api' + route, {
           method,
@@ -548,7 +560,7 @@ test(
           await req('/farmacia/pedidos', { id: 3, status: 403 });
           assert.ok(await db.epsNotificacionCompartida.count({ where: { usuario_id: 3 } }));
           await db.usuario.update({ where: { id: 3 }, data: { estado: 'ACTIVO', rol_id: 2 } });
-          const changedRole = jwt.sign({ id: 3, rol: 2 }, process.env.JWT_SECRET, {
+          const changedRole = jwt.sign({ id: 3, rol: 2, sv: 1 }, process.env.JWT_SECRET, {
             expiresIn: '10m',
           });
           assert.equal(

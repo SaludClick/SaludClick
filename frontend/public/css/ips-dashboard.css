@@ -1,8 +1,8 @@
 ﻿.ips-dashboard {
-    --ips-ink: #102b40;
-    --ips-muted: #536b7c;
-    --ips-line: #dce7ef;
-    --ips-card: #fff;
+    --ips-ink: #0F172A;
+    --ips-muted: #475569;
+    --ips-line: #DCE8E0;
+    --ips-card: #FFFFFF;
     display: grid;
     gap: clamp(.85rem, 1.25vw, 1.2rem);
     min-width: 0;
@@ -12,10 +12,10 @@
     margin: 0;
     padding: clamp(1.15rem, 2.2vw, 2rem);
     border-radius: 1rem;
-    background: linear-gradient(110deg, #075660, #008b80);
+    background: linear-gradient(110deg, #06382F, #006B4F);
     box-shadow: 0 8px 22px #07566020;
 }
-.ips-dashboard > .ad-heading h1 { margin: 0; color: #fff; }
+.ips-dashboard > .ad-heading h1 { margin: 0; color: #FFFFFF; }
 .ips-dashboard > .ad-heading::after {
     content: "Resumen operativo de la IPS";
     display: block;
@@ -57,12 +57,12 @@
     height: 2.8rem;
     margin: 0;
     border-radius: 50%;
-    background: #ddf4f2;
-    color: #008b80;
+    background: #EAF7F0;
+    color: #006B4F;
     font-size: 1.2rem;
 }
 .ips-dashboard #ipsResumen .ad-stat span { align-self: end; font-size: .84rem; line-height: 1.2; }
-.ips-dashboard #ipsResumen .ad-stat strong { margin: .1rem 0 0; color: #102b40; font-size: clamp(1.55rem, 2vw, 2rem); line-height: 1.1; }
+.ips-dashboard #ipsResumen .ad-stat strong { margin: .1rem 0 0; color: #0F172A; font-size: clamp(1.55rem, 2vw, 2rem); line-height: 1.1; }
 .ips-dashboard #ipsResumenAviso { margin: 0; color: var(--ips-muted); }
 .ips-dashboard > .ad-card[aria-labelledby="ipsActividadTitulo"] {
     min-width: 0;

@@ -113,7 +113,7 @@ async function testWorkspace({t,evaluate,go,click,value,until,send,fixture}){
     await t.test('Usuarios includes all 50 EPS records with filters, pagination and read-only detail',async()=>{
         const localCount=fixture.users.length;
         await evaluate(`location.hash='usuarios'`);await until(()=>evaluate(`!!document.querySelector('#directorySummary')`));
-        assert.match(await evaluate(`document.querySelector('#directorySummary').textContent`),/50 afiliados EPS/);
+        assert.match(await evaluate(`document.querySelector('#directorySummary').textContent`),/50 afiliados IPS/);
         await value('#filterForm [name=origen]','EPS');await click('#filterForm button[type=submit]');
         await until(()=>evaluate(`document.querySelectorAll('[data-record^="EPS:"]').length===20`));
         const keys=await evaluate(`[...document.querySelectorAll('[data-record]')].map(n=>n.dataset.record)`);
@@ -140,7 +140,8 @@ async function testWorkspace({t,evaluate,go,click,value,until,send,fixture}){
         await session(2);await go('/pages/chat.html');
         await until(()=>evaluate(`document.querySelector('.vitalix-composer input')?.disabled===false`));
         fixture.loseNextMessageResponse=true;
-        await evaluate(`const input=document.querySelector('.vitalix-composer input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Quiero hablar con un administrador');input.dispatchEvent(new Event('input',{bubbles:true}));`);
+        await evaluate(`document.querySelector('.vitalix-composer input').focus()`);
+        await send('Input.insertText',{text:'Quiero hablar con un administrador'});
         await until(()=>evaluate(`document.querySelector('.vitalix-composer button').disabled===false`));
         await click('.vitalix-composer button');
         await until(()=>evaluate(`document.querySelector('.vitalix-note[role=alert]')?.textContent.includes('se conserva')`));
@@ -172,6 +173,7 @@ async function testWorkspace({t,evaluate,go,click,value,until,send,fixture}){
         await send('Emulation.clearDeviceMetricsOverride');
     });
     await t.test('notifications, reports, profile, parameters, preferences and FAQ controls are connected',async()=>{
+        await session(1);await go('/pages/admin.html');
         await evaluate(`location.hash='notificaciones'`);await until(()=>evaluate(`!!document.querySelector('[data-read]')`));await click('[data-read]');await until(()=>Promise.resolve(Boolean(fixture.notifications[0].leida_at)));
         await evaluate(`location.hash='informes'`);await until(()=>evaluate(`!!document.querySelector('#reportForm')`));await click('#reportForm button.ad-primary');await until(()=>evaluate(`document.querySelector('#reportResult').textContent.includes('registros')`));
         await send('Browser.setDownloadBehavior',{behavior:'deny'});
@@ -189,6 +191,7 @@ async function testWorkspace({t,evaluate,go,click,value,until,send,fixture}){
         if(fixture.notifications.some(n=>!n.leida_at)){await click('#readAllNotifications');await until(()=>Promise.resolve(fixture.notifications.every(n=>n.leida_at)));}
     });
     await t.test('new events refresh notifications and preserve an unsent reply',async()=>{
+        await session(1);await go('/pages/admin.html');
         // CDP can keep evaluating a background page. The production handler
         // intentionally skips hidden documents, so establish real visibility.
         await send('Page.bringToFront');
@@ -219,6 +222,7 @@ async function testWorkspace({t,evaluate,go,click,value,until,send,fixture}){
 
     });
     await t.test('password submit shows errors, confirms success and ends the session',async()=>{
+        await session(1);await go('/pages/admin.html');
         await evaluate(`location.hash='configuracion'`);await until(()=>evaluate(`!!document.querySelector('#passwordForm')`));
         await value('#passwordForm [name=actual]','wrong-password');await value('#passwordForm [name=nueva]','new-test-password-long');await click('#passwordForm button');
         await until(()=>evaluate(`document.querySelector('#adminNotice').textContent.includes('incorrecta')`));

@@ -144,14 +144,13 @@ const fakeModules = new Map([
         estadoPedido: async id => id === 81 ? 1 : 0
     }],
     ['../repositories/formula.repository', formulaRepository],
-    ['fs/promises', {
-        mkdir: async () => {},
-        writeFile: async () => {},
-        realpath: async target => {
+    ['../services/private-object-storage', {
+        remote: () => false,
+        write: async () => {},
+        locate: async target => {
             if (repositoryFailures.fileAccess) throw repositoryFailures.fileAccess;
             return target;
-        },
-        stat: async () => ({ isFile: () => true })
+        }
     }]
 ]);
 
@@ -191,7 +190,7 @@ before(async () => {
             createUser:async(req,res)=>{try{res.status(201).json(await fakeModules.get('../services/auth.service').register(req.body));}catch(e){res.status(400).json({ok:false,mensaje:e.message});}},
             dashboard:async(req,res)=>{try{res.json({ok:true,estadisticas:await dashboardRepository.statsAdmin()});}catch{res.status(500).json({ok:false,mensaje:'No se pudieron cargar las estadísticas administrativas.'});}}
         })};
-        if (fakeModules.has(request) && (request !== 'fs/promises' || /formula\.controller\.js$/.test(parent?.filename || ''))) {
+        if (fakeModules.has(request)) {
             return fakeModules.get(request);
         }
         return originalLoad.call(this, request, parent, isMain);

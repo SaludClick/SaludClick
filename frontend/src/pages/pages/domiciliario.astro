@@ -39,6 +39,7 @@ import Layout from "../../layouts/Layout.astro";
           <form id="evidenciaAsignada">
             <label>Entrega<select name="entrega" disabled><option value="">Selecciona una entrega iniciada</option></select></label>
             <button type="button" data-adjuntar>Adjuntar PDF o fotografía</button>
+            <label data-cedula-entrega hidden>Cédula del paciente<input name="cedula" type="text" maxlength="30" autocomplete="off" /></label>
             <label>Archivo de evidencia<input name="evidencia" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-describedby="evidenciaFormatos" /></label>
             <p id="evidenciaFormatos">PDF, JPG, JPEG o PNG, máximo 5 MB.</p>
             <p role="status"></p>

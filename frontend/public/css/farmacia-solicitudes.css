@@ -1,10 +1,10 @@
 #farmaciaApp[data-farmacia-module="solicitudes"] #pedidosFarmacia {
-    --sol-ink: #0b203b;
-    --sol-muted: #344962;
-    --sol-line: #d8e4ef;
-    --sol-card: #fff;
-    --sol-bg: #f3f8fc;
-    --sol-accent: #006c76;
+    --sol-ink: #0F172A;
+    --sol-muted: #475569;
+    --sol-line: #DCE8E0;
+    --sol-card: #FFFFFF;
+    --sol-bg: #F5F7F8;
+    --sol-accent: #006B4F;
     --sol-shadow: 0 8px 24px #0b203b12;
 }
 
@@ -41,7 +41,7 @@
 }
 #pedidosFarmacia .farmacia-order[data-status="APROBADA"] { --sol-state: #b86a11; }
 #pedidosFarmacia .farmacia-order[data-status="PREPARANDO"] { --sol-state: #326eb1; }
-#pedidosFarmacia .farmacia-order[data-status="LISTA"] { --sol-state: #177859; }
+#pedidosFarmacia .farmacia-order[data-status="LISTA"] { --sol-state: #15803D; }
 #pedidosFarmacia .farmacia-requests-table .farmacia-order > td {
     display: block;
     min-width: 0;
@@ -74,8 +74,8 @@
     gap: .8rem;
 }
 #pedidosFarmacia .farmacia-formula-card {
-    --sol-doc-ink: #006c76;
-    --sol-doc-bg: #e2f5f7;
+    --sol-doc-ink: #006B4F;
+    --sol-doc-bg: #EAF7F0;
     display: grid;
     grid-template-rows: 1fr auto auto;
     gap: .75rem;
@@ -85,8 +85,8 @@
     background: var(--sol-bg);
 }
 #pedidosFarmacia .farmacia-formula-card[aria-label="Autorización IPS"] {
-    --sol-doc-ink: #3d4d98;
-    --sol-doc-bg: #e9edff;
+    --sol-doc-ink: #006B4F;
+    --sol-doc-bg: #EAF7F0;
 }
 #pedidosFarmacia .farmacia-formula-heading i {
     display: grid;
@@ -115,9 +115,9 @@
 #pedidosFarmacia .farmacia-formula-buttons button:first-child:not(:disabled),
 #pedidosFarmacia .farmacia-order-actions button:not(:disabled),
 #pedidosFarmacia #farmaciaSolicitudDetalleContent > form button:not(:disabled) {
-    border-color: #006c76;
-    color: #fff;
-    background: #006c76;
+    border-color: #006B4F;
+    color: #FFFFFF;
+    background: #006B4F;
 }
 #pedidosFarmacia .farmacia-formula-buttons button:nth-child(3) { grid-column: 1 / -1; }
 #pedidosFarmacia .farmacia-formula-buttons :is([data-formula-disabled], :disabled) {
@@ -136,7 +136,7 @@
     font-weight: 650;
 }
 #pedidosFarmacia .farmacia-formula-card:has(.farmacia-formula-buttons button:first-child[data-formula-disabled]) {
-    --sol-doc-ink: var(--sol-muted);
+    --sol-doc-ink: #006B4F;
     --sol-doc-bg: var(--sol-card);
     border-style: dashed;
 }

@@ -1,37 +1,37 @@
 /* Catálogo del paciente. Todas las reglas quedan limitadas al módulo. */
-.medicamentos-page .mc-main { color: #173b31; padding-bottom: 64px; }
+.medicamentos-page .mc-main { color: #0F172A; padding-bottom: 64px; }
 .medicamentos-page .mc-container { width: min(1160px, calc(100% - 48px)); margin-inline: auto; }
 .medicamentos-page .mc-intro { padding: 48px 0 58px; background: linear-gradient(115deg, #f0f8f3, #fbfdfb); border-bottom: 1px solid #dfeae3; }
 .medicamentos-page .mc-intro h1 { margin: 14px 0; font-size: clamp(30px, 4vw, 44px); font-weight: 750; line-height: 1.15; letter-spacing: -.035em; }
 .medicamentos-page .mc-intro p { max-width: 620px; color: #52695e; line-height: 1.75; font-size: 16px; }
 .medicamentos-page .mc-catalog { padding-block: 32px 40px; }
-.medicamentos-page .mc-filters { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto auto; align-items: end; gap: 14px; padding: 22px; border: 1px solid #dfeae3; border-radius: 18px; background: #fff; box-shadow: 0 6px 24px #173b3106; }
+.medicamentos-page .mc-filters { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto auto; align-items: end; gap: 14px; padding: 22px; border: 1px solid #dfeae3; border-radius: 18px; background: #FFFFFF; box-shadow: 0 6px 24px #173b3106; }
 .medicamentos-page .mc-field { min-width: 0; }
 .medicamentos-page .mc-field label { display: block; margin-bottom: 8px; color: #345246; font-size: 13px; font-weight: 650; }
 .medicamentos-page .mc-field input,
-.medicamentos-page .mc-field select { display: block; width: 100%; min-height: 46px; padding: 11px 13px; border: 1px solid #d1e2d7; border-radius: 10px; background: #fcfefc; color: #173b31; font: inherit; font-size: 14px; }
+.medicamentos-page .mc-field select { display: block; width: 100%; min-height: 46px; padding: 11px 13px; border: 1px solid #d1e2d7; border-radius: 10px; background: #fcfefc; color: #0F172A; font: inherit; font-size: 14px; }
 .medicamentos-page .mc-primary,
 .medicamentos-page .mc-secondary { display: inline-flex; min-height: 44px; align-items: center; justify-content: center; gap: 8px; padding: 11px 18px; border: 1px solid transparent; border-radius: 10px; font: inherit; font-size: 14px; font-weight: 650; line-height: 1.4; cursor: pointer; transition: background .18s ease, border-color .18s ease, box-shadow .18s ease; }
-.medicamentos-page .mc-primary { background: #087f59; color: #fff; }
-.medicamentos-page .mc-primary:hover:not(:disabled) { background: #066645; box-shadow: 0 5px 12px #087f591a; }
-.medicamentos-page .mc-secondary { border-color: #d1e2d7; background: #fff; color: #205641; }
+.medicamentos-page .mc-primary { background: #006B4F; color: #FFFFFF; }
+.medicamentos-page .mc-primary:hover:not(:disabled) { background: #107555; box-shadow: 0 5px 12px #087f591a; }
+.medicamentos-page .mc-secondary { border-color: #d1e2d7; background: #FFFFFF; color: #205641; }
 .medicamentos-page .mc-secondary:hover:not(:disabled) { border-color: #8ebea1; background: #edf6f0; }
 .medicamentos-page .mc-primary:disabled,
 .medicamentos-page .mc-secondary:disabled { background: #edf1ee; border-color: #dfe5e1; color: #627168; cursor: not-allowed; box-shadow: none; }
-.medicamentos-page .mc-main :is(button,input,select,a):focus-visible { outline: 3px solid #238b62; outline-offset: 3px; }
+.medicamentos-page .mc-main :is(button,input,select,a):focus-visible { outline: 3px solid #006B4F; outline-offset: 3px; }
 .medicamentos-page .mc-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 32px 0 22px; }
-.medicamentos-page .mc-section-heading h2 { color: #173b31; font-size: clamp(23px, 2.5vw, 28px); letter-spacing: -.025em; line-height: 1.3; margin: 0 0 8px; }
+.medicamentos-page .mc-section-heading h2 { color: #0F172A; font-size: clamp(23px, 2.5vw, 28px); letter-spacing: -.025em; line-height: 1.3; margin: 0 0 8px; }
 .medicamentos-page .mc-section-heading p { color: #52695e; line-height: 1.65; font-size: 14px; }
 .medicamentos-page #catalogoResultados { flex-shrink: 0; font-size: 13px; }
-.medicamentos-page #catalogoEstado:not(:empty) { padding: 24px; margin-bottom: 20px; border: 1px solid #dfeae3; border-radius: 14px; background: #fff; color: #52695e; line-height: 1.7; }
+.medicamentos-page #catalogoEstado:not(:empty) { padding: 24px; margin-bottom: 20px; border: 1px solid #dfeae3; border-radius: 14px; background: #FFFFFF; color: #52695e; line-height: 1.7; }
 .medicamentos-page #catalogoEstado[data-state="error"] { border-color: #dec8c1; color: #7a3327; background: #fffaf8; }
 .medicamentos-page .mc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
-.medicamentos-page .mc-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid #dfeae3; border-radius: 20px; background: #fff; box-shadow: 0 5px 20px #173b3106; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+.medicamentos-page .mc-card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid #dfeae3; border-radius: 20px; background: #FFFFFF; box-shadow: 0 5px 20px #173b3106; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
 .medicamentos-page .mc-card:hover { border-color: #b9d8c4; box-shadow: 0 10px 24px #173b3110; }
 .medicamentos-page .mc-image { display: grid; place-items: center; min-height: 165px; padding: 22px; background: linear-gradient(135deg, #f1f7f3, #f9fcfa); border-bottom: 1px solid #eaf0ec; }
 .medicamentos-page .mc-medication-image { width: 160px; height: 120px; object-fit: contain; border-radius: 10px; }
 .medicamentos-page .mc-card-body { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px; }
-.medicamentos-page .mc-card h3 { margin: 0; color: #173b31; font-size: 19px; line-height: 1.4; overflow-wrap: anywhere; letter-spacing: -.015em; }
+.medicamentos-page .mc-card h3 { margin: 0; color: #0F172A; font-size: 19px; line-height: 1.4; overflow-wrap: anywhere; letter-spacing: -.015em; }
 .medicamentos-page .mc-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; font-size: .9rem; line-height: 1.6; margin: 0; color: var(--theme-muted, #52695e); }
 .medicamentos-page .mc-availability { margin: auto 0 0; padding: 4px 10px; border-radius: 30px; background: var(--theme-selected, #e8f5ed); color: var(--theme-link, #17613f); font-size: 13px; font-weight: 650; }
 .medicamentos-page .mc-unavailable { background: var(--theme-raised, #f1f2f0); color: var(--theme-muted, #52655c); }
@@ -57,32 +57,32 @@
 
 .patient-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 22px; }
 .patient-primary, .patient-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 46px; padding: 11px 17px; border: 1px solid transparent; border-radius: 10px; font: inherit; font-weight: 700; text-decoration: none; line-height: 1.35; }
-.patient-primary { background: var(--theme-action, #08734f); color: #fff; cursor: pointer; }
-.patient-primary:hover { background: var(--theme-action-hover, #065a3e); color: #fff; }
+.patient-primary { background: var(--theme-action, #006B4F); color: #FFFFFF; cursor: pointer; }
+.patient-primary:hover { background: var(--theme-action-hover, #065a3e); color: #FFFFFF; }
 .patient-primary:disabled { opacity: .65; cursor: wait; }
-.patient-secondary { background: var(--theme-surface, #fff); border-color: var(--theme-border, #bdd8c9); color: var(--theme-link, #17613f); }
+.patient-secondary { background: var(--theme-surface, #FFFFFF); border-color: var(--theme-border, #bdd8c9); color: var(--theme-link, #17613f); }
 .patient-secondary:hover { background: var(--theme-raised, #eaf5ef); }
 .dashboard-page .dashboard-stats { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
 .dashboard-page .dashboard-info-grid { grid-template-columns: 1fr; }
 .checkout-payment-page #compraConCarrito[hidden] { display: none; }
-.checkout-payment-page .checkout-hero h1 { color: #fff; }
+.checkout-payment-page .checkout-hero h1 { color: #FFFFFF; }
 .patient-formula, .patient-tracking { scroll-margin-top: 90px; }
 .checkout-payment-page .patient-formula { padding: clamp(18px, 4vw, 30px); }
 .patient-formula form { display: grid; gap: 14px; margin-top: 18px; max-width: 680px; }
 .patient-formula .patient-consent { display: flex; align-items: flex-start; gap: 10px; font-size: .9rem; }
-.patient-formula .patient-consent input { flex: none; width: 16px; height: 16px; margin-top: .2em; accent-color: #08734f; }
+.patient-formula .patient-consent input { flex: none; width: 16px; height: 16px; margin-top: .2em; accent-color: #006B4F; }
 .patient-formula form p:empty, #estadoSeguimiento:empty { display: none; }
-.patient-formula input[type="file"] { display: block; width: 100%; min-height: 52px; padding: 10px; border: 1px dashed var(--theme-border, #9cc5af); border-radius: 10px; background: var(--theme-raised, #f3f9f5); color: var(--theme-text, #173b31); }
+.patient-formula input[type="file"] { display: block; width: 100%; min-height: 52px; padding: 10px; border: 1px dashed var(--theme-border, #9cc5af); border-radius: 10px; background: var(--theme-raised, #f3f9f5); color: var(--theme-text, #0F172A); }
 .patient-formula input::file-selector-button { margin-right: 10px; padding: 6px 9px; border: 0; border-radius: 6px; background: var(--theme-selected, #e1f0e6); color: var(--theme-link, #175a3c); font: inherit; cursor: pointer; }
 .patient-orders { display: grid; gap: 14px; }
-.patient-order { min-width: 0; padding: clamp(14px, 3vw, 23px); border: 1px solid var(--theme-border, #dce9e1); border-radius: 15px; background: var(--theme-surface, #fff); color: var(--theme-text, #173b31); }
+.patient-order { min-width: 0; padding: clamp(14px, 3vw, 23px); border: 1px solid var(--theme-border, #dce9e1); border-radius: 15px; background: var(--theme-surface, #FFFFFF); color: var(--theme-text, #0F172A); }
 .patient-order-heading { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; justify-content: space-between; }
 .patient-order-heading h3 { margin: 0; font-size: 1.125rem; }
 .patient-order-heading p { margin-top: 4px; color: var(--theme-muted, #52695e); font-size: .875rem; }
 .patient-status { padding: 5px 10px; border-radius: 30px; color: var(--theme-link, #17613f); background: var(--theme-selected, #e8f5ed); font-weight: 700; font-size: .8rem; }
 .patient-progress { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 4px; list-style: none; margin: 18px 0 0; padding: 0; }
 .patient-progress li { border-top: 3px solid var(--theme-border, #dce9e1); border-radius: 2px; padding-top: 8px; font-size: clamp(.69rem, 2.5vw, .875rem); color: var(--theme-muted, #52695e); overflow-wrap: anywhere; }
-.patient-progress .patient-complete { border-color: var(--theme-link, #238b62); }
+.patient-progress .patient-complete { border-color: var(--theme-link, #006B4F); }
 .patient-progress [aria-current="step"] { font-weight: 750; color: var(--theme-link, #17613f); }
 @media (max-width: 480px) {
     .patient-actions > a { width: 100%; }

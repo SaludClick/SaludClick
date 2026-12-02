@@ -66,6 +66,7 @@ async function seed() {
     }
     const admin = actors["admin@example.test"], patient = actors["paciente@example.test"], pharmacy = actors["farmacia@example.test"],
         lead = actors["responsable@example.test"], clinic = actors["ips@example.test"], courier = actors[email];
+    await pool.query("UPDATE usuarios SET cedula=$1 WHERE id=$2", ["10000001", patient]);
     await pool.query(`INSERT INTO eps_entidades (id,nombre,nit,correo,telefono,direccion,ciudad)
         VALUES ('eps-demo','Aseguradora ficticia','900000001','eps@example.test','0000000','Calle ficticia','Bogotá')`);
     await pool.query("INSERT INTO afiliado_cuentas_origen(usuario_id,afiliado_id,eps_id,verificado_por) VALUES ($1,'afiliado-demo','eps-demo',$2)", [patient, admin]);

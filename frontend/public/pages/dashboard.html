@@ -34,6 +34,7 @@
     <link rel="stylesheet" href="/css/administrative.css">
     <link rel="stylesheet" href="/css/panel-menu.css">
     <link rel="stylesheet" href="/css/role-dashboard.css">
+    <link rel="stylesheet" href="/css/paciente-catalogo.css">
 </head>
 
 
@@ -60,9 +61,25 @@
             </div>
             <div class="ad-actions"><a class="ad-button" href="perfil.html"><i class="fa-solid fa-circle-user" aria-hidden="true"></i> <span id="nombreUsuarioTop">Usuario</span></a><button id="logout" type="button">Cerrar sesión</button></div>
         </header>
+        <section class="patient-catalog" aria-labelledby="catalogoTitulo">
+            <header class="patient-catalog-header">
+                <h1 id="catalogoTitulo">Catálogo de medicamentos</h1>
+                <form class="patient-catalog-search" role="search">
+                    <label for="patientCatalogSearch">Buscar por nombre</label>
+                    <input id="patientCatalogSearch" name="buscar" type="search" maxlength="100" placeholder="Nombre del medicamento">
+                    <button class="ad-primary" type="submit">Buscar</button>
+                </form>
+            </header>
+            <p class="patient-catalog-status" role="status">Cargando medicamentos…</p>
+            <div class="patient-catalog-grid" aria-busy="true"></div>
+            <nav class="patient-catalog-pages" aria-label="Páginas del catálogo" hidden>
+                <button type="button" data-step="-1">Anterior</button>
+                <button type="button" data-step="1">Siguiente</button>
+            </nav>
+        </section>
         <section class="role-hero" aria-labelledby="bienvenida">
             <div class="dashboard-user" aria-busy="true">
-                <h1 id="bienvenida">Bienvenido</h1>
+                <h2 id="bienvenida">Bienvenido</h2>
                 <p>Carga tu fórmula médica para solicitar medicamentos y consultar el avance de tu pedido.</p>
                 <a class="ad-button role-hero-action" href="pedidos.html#solicitarFormula"><i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i> Cargar fórmula médica</a>
                 <small id="dashboardIdentidadEstado" role="status">Verificando tu identidad…</small>
@@ -78,20 +95,12 @@
                 <article class="ad-card ad-stat"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i><span>Total de pedidos</span><strong id="totalPedidos">—</strong></article>
             </div>
         </section>
-        <div class="role-columns">
-            <section class="ad-card" id="seguimiento" aria-labelledby="seguimientoTitulo">
-                <h2 id="seguimientoTitulo">Seguimiento del último pedido</h2>
-                <p id="patientTrackingStatus" role="status">Consultando tus pedidos…</p>
-                <div id="patientTracking" aria-busy="true"></div>
-                <a class="ad-button" href="pedidos.html#estadoPedido">Ver todos los pedidos</a>
-            </section>
-            <section class="ad-card" aria-labelledby="catalogoTitulo">
-                <i class="fa-solid fa-capsules role-card-icon" aria-hidden="true"></i>
-                <h2 id="catalogoTitulo">Catálogo informativo</h2>
-                <p>Consulta las presentaciones y la información de los medicamentos.</p>
-                <a class="ad-button" href="medicamentos.html">Consultar catálogo</a>
-            </section>
-        </div>
+        <section class="ad-card" id="seguimiento" aria-labelledby="seguimientoTitulo">
+            <h2 id="seguimientoTitulo">Seguimiento del último pedido</h2>
+            <p id="patientTrackingStatus" role="status">Consultando tus pedidos…</p>
+            <div id="patientTracking" aria-busy="true"></div>
+            <a class="ad-button" href="pedidos.html#estadoPedido">Ver todos los pedidos</a>
+        </section>
         <section class="ad-card" aria-labelledby="ayudaPaciente">
             <h2 id="ayudaPaciente">Atención y soporte</h2>
             <div class="ad-actions"><a class="ad-button" href="chat-farmacia.html">Chat con farmacia</a><a class="ad-button" href="soporte.html">Atención administrativa</a><a class="ad-button" href="chat.html">Vitalix</a></div>
@@ -102,5 +111,6 @@
 <script type="module" src="/js/eps-integracion.js"></script>
 <script type="module" src="/js/panel-menu.js"></script>
 <script type="module" src="/js/dashboard.js"></script>
+<script type="module" src="/js/paciente-catalogo.js"></script>
 </body>
 </html>

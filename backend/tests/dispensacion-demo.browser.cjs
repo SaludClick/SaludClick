@@ -78,7 +78,7 @@ test("demo PostgreSQL: acceso por rol, entrega, conciliación y flujo operativo 
         const evidenceDocument = await PDFDocument.create();
         evidenceDocument.addPage();
         const evidencePdf = Buffer.from(await evidenceDocument.save());
-        const delivery = { visita_id: normal.visita_id, resultado: "ENTREGADA",
+        const delivery = { visita_id: normal.visita_id, resultado: "ENTREGADA", cedula: "10000001",
             comprobante: { nombre: "comprobante-demo.pdf", contenido: evidencePdf.toString("base64") } };
         const key = randomUUID();
         const closed = await step(1, "RESULTADO_VISITA", delivery, courier, key);

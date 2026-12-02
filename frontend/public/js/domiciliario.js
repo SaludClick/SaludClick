@@ -60,6 +60,8 @@ if (checkAuthGuard()) {
     const evidencia = document.getElementById("evidenciaAsignada");
     const entrega = evidencia.elements.entrega;
     const archivo = evidencia.elements.evidencia;
+    const cedula = evidencia.elements.cedula;
+    const campoCedula = evidencia.querySelector("[data-cedula-entrega]");
     const adjuntar = evidencia.querySelector("[data-adjuntar]");
     const vistaPrevia = evidencia.querySelector("[data-vista-previa]");
     const enviar = evidencia.querySelector('button[type="submit"]');
@@ -76,7 +78,12 @@ if (checkAuthGuard()) {
         entrega.disabled = enviando || !entregasEnCurso.size;
         archivo.disabled = adjuntar.disabled = enviando;
         vistaPrevia.disabled = enviando || !valido;
-        enviar.disabled = enviando || !valido || Boolean(entrega.value && (!seleccionada || Date.parse(seleccionada.vence_at) <= Date.now()));
+        campoCedula.hidden = !seleccionada;
+        cedula.disabled = enviando || !seleccionada;
+        cedula.required = Boolean(seleccionada);
+        if (!enviando) enviar.textContent = seleccionada ? "Confirmar entrega" : textoEnviar;
+        enviar.disabled = enviando || !valido || Boolean(entrega.value && (!seleccionada ||
+            !cedula.value.trim() || Date.parse(seleccionada.vence_at) <= Date.now()));
     }
 
     function listarEntregasEvidencia(visitas) {
@@ -91,7 +98,11 @@ if (checkAuthGuard()) {
 
     adjuntar.addEventListener("click", () => archivo.click());
     vistaPrevia.addEventListener("click", () => verEvidencia(archivo.files[0]));
-    entrega.addEventListener("change", actualizarEvidencia);
+    entrega.addEventListener("change", () => {
+        cedula.value = "";
+        actualizarEvidencia();
+    });
+    cedula.addEventListener("input", actualizarEvidencia);
     archivo.addEventListener("change", () => {
         if (intentoVisita) sessionStorage.removeItem(`saludclick:visita:${intentoVisita}:RESULTADO_VISITA:ENTREGADA`);
         intentoVisita = undefined;
@@ -138,6 +149,7 @@ if (checkAuthGuard()) {
             }
             return;
         }
+        const documento = cedula.value.trim();
         enviando = true;
         evidencia.setAttribute("aria-busy", "true");
         enviar.textContent = "Enviando evidencia…";
@@ -148,10 +160,11 @@ if (checkAuthGuard()) {
         try {
             const comprobante = await leerEvidencia(archivo.files[0]);
             intentoVisita = visita.visita_id;
-            const enviada = await operar(visita, "RESULTADO_VISITA", { resultado: "ENTREGADA", comprobante }, enviar, controller.signal, true);
+            const enviada = await operar(visita, "RESULTADO_VISITA", { resultado: "ENTREGADA", cedula: documento, comprobante }, enviar, controller.signal, true);
             if (enviada) {
                 archivo.value = "";
                 intentoVisita = undefined;
+                cedula.value = "";
                 avisoEvidencia.textContent = "Evidencia enviada. Entrega confirmada.";
             } else {
                 avisoEvidencia.textContent = estado.textContent;
@@ -179,18 +192,7 @@ if (checkAuthGuard()) {
         badge.textContent = visita.iniciada ? "Visita en curso" : "Por iniciar";
         const address = document.createElement("p");
         address.textContent = visita.direccion;
-        const patient=document.createElement("p");
-        patient.textContent=`Paciente: ${visita.paciente}`;
-        const expires = document.createElement("p");
-        expires.textContent = `Vigencia: ${new Date(visita.vence_at).toLocaleString("es-CO")}`;
-        card.append(badge, heading, patient, address, expires);
-        const items=document.createElement("ul");
-        for(const item of visita.medicamentos||[]){
-            const line=document.createElement("li");
-            line.textContent=`${item.nombre} × ${item.cantidad}`;
-            items.append(line);
-        }
-        if(items.childElementCount)card.append(items);
+        card.append(badge, heading, address);
         if (!visita.iniciada) {
             const start = document.createElement("button");
             start.type = "button";
@@ -234,12 +236,24 @@ if (checkAuthGuard()) {
             remove.type="button";
             remove.textContent="Retirar archivo";
             actions.append(preview,remove);
-            proof.append(proofTitle,attach,file,formats,name,actions);
+            const identityLabel = document.createElement("label");
+            const identity = document.createElement("input");
+            identity.type = "text";
+            identity.name = "cedula";
+            identity.maxLength = 30;
+            identity.autocomplete = "off";
+            identityLabel.append("Cédula del paciente", identity);
+            proof.append(proofTitle,identityLabel,attach,file,formats,name,actions);
             const showProof=()=>{
-                proof.hidden=Boolean(select.value)&&select.value!=="ENTREGADA";
+                const delivered = select.value === "ENTREGADA";
+                proof.hidden = !delivered;
+                identity.required = delivered;
+                submit.textContent = delivered ? "Confirmar entrega" : "Registrar resultado";
+                submit.disabled = delivered && (!identity.value.trim() || !evidenciaValida(file.files[0]));
                 actions.hidden=!file.files.length;
             };
             select.addEventListener("change",showProof);
+            identity.addEventListener("input",showProof);
             showProof();
             file.addEventListener("change",()=>{
                 sessionStorage.removeItem(`saludclick:visita:${visita.visita_id}:RESULTADO_VISITA:ENTREGADA`);
@@ -271,17 +285,18 @@ if (checkAuthGuard()) {
                     name.textContent=evidenciaInvalida;
                     return;
                 }
-                submit.disabled=select.disabled=file.disabled=attach.disabled=preview.disabled=remove.disabled=true;
+                submit.disabled=select.disabled=identity.disabled=file.disabled=attach.disabled=preview.disabled=remove.disabled=true;
                 try{
+                    extra.cedula=identity.value.trim();
                     extra.comprobante=await leerEvidencia(chosen);
                     await operar(visita,"RESULTADO_VISITA",extra,submit);
                 }catch(error){name.textContent=error.message;}
-                finally{submit.disabled=select.disabled=file.disabled=attach.disabled=preview.disabled=remove.disabled=false;}
+                finally{select.disabled=identity.disabled=file.disabled=attach.disabled=preview.disabled=remove.disabled=false;showProof();}
             });
             form.append(label,proof,submit);
             const hint = document.createElement("p");
             hint.textContent = visita.solo_formula
-                ? "Adjunta el comprobante al registrar una entrega realizada."
+                ? "Ingresa la cédula del paciente y adjunta el comprobante."
                 : "La entrega requiere el comprobante y la confirmación del paciente en su cuenta.";
             card.append(hint,form);
         }

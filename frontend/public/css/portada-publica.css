@@ -112,7 +112,7 @@
     padding: var(--sc-panel-padding);
     border: 1px solid var(--public-border);
     border-radius: 1rem;
-    background: #fff;
+    background: #FFFFFF;
     color: var(--public-ink);
     overflow-wrap: anywhere;
 }
@@ -202,7 +202,7 @@
     padding: .875rem 1rem;
     border: 1px solid var(--public-border);
     border-radius: .625rem;
-    background: #fff;
+    background: #FFFFFF;
     box-shadow: 0 2px 6px rgba(24, 72, 48, .045);
 }
 

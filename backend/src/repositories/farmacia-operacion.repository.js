@@ -29,22 +29,66 @@ function createRepository(db = require('../config/database'), notificationsEnabl
             'Consulta el detalle de la solicitud asignada.',`solicitud:${solicitudId}:${evento}`);
         return inserted?[farmaciaId]:[];
     }
-    async function sourceScope(c,farmaciaId) {
+    async function sourceScope(c,farmaciaId,incluirDireccion=false) {
         const links=(await c.query(`SELECT ef.eps_id FROM eps_farmacias ef JOIN eps_entidades e ON e.id=ef.eps_id AND e.activa=true WHERE ef.farmacia_id=$1 AND ef.activa=true`,[farmaciaId])).rows;
         if(links.length!==1)throw fallo(403,'FARMACIA_EPS_NO_VIGENTE','Se requiere una sola EPS vinculada y vigente.');
-        const original=await origen.leerAutorizados(String(links[0].eps_id),{take:50001,pagina:1,buscar:''});
+        const original=await origen.leerAutorizados(String(links[0].eps_id),{take:50001,pagina:1,buscar:'',incluirDireccion});
         if(original.total>50000)throw fallo(503,'EPS_AMBITO_DEMASIADO_GRANDE');
         const cuentas=(await c.query(`SELECT a.afiliado_id,u.cedula,u.tipo_documento FROM afiliado_cuentas_origen a JOIN usuarios u ON u.id=a.usuario_id WHERE a.eps_id=$1 AND a.verificado_at IS NOT NULL AND u.rol_id=2 AND u.estado='ACTIVO'`,[String(links[0].eps_id)])).rows;
         const ids=require('../services/farmacia-identidad.rules').autorizados(original.pacientes,cuentas);
         await c.query("SELECT set_config('saludclick.afiliados',$1,true)",[JSON.stringify(ids)]);
+        if(incluirDireccion){
+            const permitidos=new Set(ids);
+            return new Map(original.pacientes.filter(p=>permitidos.has(p.identificador)).map(p=>[p.identificador,p.direccion?.trim()]));
+        }
     }
-    const scoped=(id,write,operation)=>tx(id,3,write,async c=>{await sourceScope(c,id);return operation(c);});
-    async function pedido(c,farmaciaId,id,lock=false) {
+    const scoped=(id,write,operation,incluirDireccion=false)=>tx(id,3,write,async c=>operation(c,await sourceScope(c,id,incluirDireccion)));
+    async function pedido(c,farmaciaId,id,lock=false,direcciones) {
         const {rows}=await c.query(`SELECT s.id,s.fecha AT TIME ZONE 'UTC' AS fecha,s.estado,s.tipo_entrega,s.observaciones,s.solo_formula,s.direccion,
           s.updated_at AT TIME ZONE 'UTC' AS updated_at,d.estado AS estado_dispensacion,d.saldo_etapa,
           d.vence_at<=clock_timestamp() AS autorizacion_vencida,
+          (d.farmacia_id=fa.farmacia_id AND d.autorizacion_actor_id IS NOT NULL AND d.autorizacion_pdf IS NOT NULL
+            AND d.vence_at>clock_timestamp() AND d.estado IN ('AUTORIZADA','ASIGNADA','PREPARADA','EN_REPARTO','PARCIAL','ENTREGADA')
+            AND NOT EXISTS (SELECT 1 FROM dispensacion_eventos e WHERE e.solicitud_id=s.id
+              AND e.accion='AUTORIZACION_VINCULADA_A_FORMULA')) IS TRUE AS autorizacion_aceptada,
           CASE WHEN d.farmacia_id=fa.farmacia_id THEN d.autorizacion_nombre END AS autorizacion_nombre,
-          fa.version,u.nombre,u.apellido,u.tipo_documento,u.cedula,af.eps_id,ee.nombre AS eps
+          (SELECT e.resultado->'solicitudId' FROM dispensacion_eventos e WHERE e.solicitud_id=s.id
+            AND e.accion='AUTORIZACION_VINCULADA_A_FORMULA' LIMIT 1) AS autorizacion_vinculada_a,
+          CASE WHEN s.solo_formula AND s.estado IN ('PENDIENTE','APROBADA')
+            AND d.solicitud_id IS NULL AND nullif(btrim(u.cedula),'') IS NOT NULL
+            AND EXISTS (SELECT 1 FROM farmacia_formulas_autorizadas g JOIN formulas_medicas f ON f.id=g.formula_id
+              WHERE g.solicitud_id=s.id AND g.activa AND g.autorizado_por=s.usuario_id
+                AND f.usuario_id=s.usuario_id AND f.estado<>'ELIMINADA' AND f.tipo_mime='application/pdf')
+            AND NOT EXISTS (
+              SELECT 1 FROM solicitudes otra JOIN farmacia_asignaciones a ON a.solicitud_id=otra.id
+              JOIN farmacia_formulas_autorizadas g ON g.solicitud_id=otra.id AND g.activa
+              JOIN formulas_medicas f ON f.id=g.formula_id
+              WHERE otra.id<>s.id AND otra.usuario_id=s.usuario_id AND otra.solo_formula
+                AND otra.estado IN ('PENDIENTE','APROBADA') AND a.farmacia_id=fa.farmacia_id AND a.activa
+                AND g.autorizado_por=s.usuario_id AND f.usuario_id=s.usuario_id
+                AND f.estado<>'ELIMINADA' AND f.tipo_mime='application/pdf'
+                AND NOT EXISTS (SELECT 1 FROM dispensaciones_etapas etapa WHERE etapa.solicitud_id=otra.id)
+            ) THEN (
+              SELECT min(origen.id) FROM solicitudes origen
+              JOIN farmacia_asignaciones a ON a.solicitud_id=origen.id
+              JOIN dispensaciones_etapas etapa ON etapa.solicitud_id=origen.id
+              WHERE origen.usuario_id=s.usuario_id AND origen.solo_formula
+                AND origen.estado IN ('PENDIENTE','APROBADA') AND a.farmacia_id=fa.farmacia_id AND a.activa
+                AND etapa.farmacia_id=fa.farmacia_id AND etapa.estado='AUTORIZADA'
+                AND etapa.vence_at>clock_timestamp() AND etapa.autorizacion_pdf IS NOT NULL
+                AND etapa.autorizacion_actor_id IS NOT NULL AND etapa.visita_activa IS NULL
+                AND etapa.autorizadas='{}'::jsonb AND etapa.saldo='{}'::jsonb AND etapa.plan='[]'::jsonb
+                AND NOT EXISTS (SELECT 1 FROM farmacia_formulas_autorizadas g
+                  WHERE g.solicitud_id=origen.id AND g.activa)
+                AND NOT EXISTS (SELECT 1 FROM detalle_solicitud det WHERE det.solicitud_id=origen.id)
+                AND NOT EXISTS (SELECT 1 FROM dispensacion_eventos e WHERE e.solicitud_id=origen.id
+                  AND e.accion='AUTORIZACION_VINCULADA_A_FORMULA')
+                AND EXISTS (SELECT 1 FROM dispensacion_eventos e WHERE e.solicitud_id=origen.id
+                  AND e.actor_id=fa.farmacia_id AND e.accion='ACEPTAR_AUTORIZACION'
+                  AND e.resultado->>'estado'='AUTORIZADA')
+              HAVING count(*)=1
+            ) END AS autorizacion_origen_confirmada,
+          fa.version,u.nombre,u.apellido,u.tipo_documento,u.cedula,af.afiliado_id,af.eps_id,ee.nombre AS eps
           FROM solicitudes s JOIN farmacia_asignaciones fa ON fa.solicitud_id=s.id
           LEFT JOIN dispensaciones_etapas d ON d.solicitud_id=s.id
           JOIN usuarios u ON u.id=s.usuario_id
@@ -70,9 +114,10 @@ function createRepository(db = require('../config/database'), notificationsEnabl
         if(require('../config/farmacia-stock').habilitado()&&order.estado==='APROBADA'&&detalles.some(d=>d.medicamento.estado!=='DISPONIBLE')){condiciones.bloqueos.push('MEDICAMENTO_NO_DISPONIBLE');condiciones.siguienteEstado=null;}
         if(detalles.some(d=>!Number.isSafeInteger(d.cantidad)||d.cantidad<1)){condiciones.bloqueos.push('CANTIDADES_INVALIDAS');condiciones.siguienteEstado=null;}
         return {id:order.id,fecha:order.fecha,estado:order.estado,tipo_entrega:order.tipo_entrega,solo_formula:order.solo_formula,direccion:order.direccion,
+          direccion_registrada:order.direccion||(order.autorizacion_aceptada?direcciones?.get(order.afiliado_id):null)||null,
           estado_dispensacion:order.estado_dispensacion,saldo_etapa:order.saldo_etapa,
-          autorizacion_nombre:order.autorizacion_nombre,autorizacion_vencida:order.autorizacion_vencida,
-          version:order.version,observaciones:order.observaciones,updated_at:order.updated_at,
+          autorizacion_aceptada:order.autorizacion_aceptada,autorizacion_nombre:order.autorizacion_nombre,autorizacion_vencida:order.autorizacion_vencida,
+          autorizacion_origen_confirmada:order.autorizacion_origen_confirmada,autorizacion_vinculada_a:order.autorizacion_vinculada_a,version:order.version,observaciones:order.observaciones,updated_at:order.updated_at,
           usuario:{nombre:order.nombre,apellido:order.apellido,tipo_documento:order.tipo_documento,cedula:order.cedula},eps:order.eps,
           detalles,formulas:formulas.rows,historial:historial.rows,
           operacion:condiciones};
@@ -81,6 +126,15 @@ function createRepository(db = require('../config/database'), notificationsEnabl
         const add=v=>{values.push(v);return `$${values.length}`;};
         let sql='';
         if(o.estado!=='todas')sql+=` AND s.estado::text=ANY(${add(o.estado==='activas'?['PENDIENTE','APROBADA','PREPARANDO','LISTA']:[o.estado])}::text[])`;
+        if(o.estado==='activas')sql+=` AND NOT EXISTS (SELECT 1 FROM dispensaciones_etapas d
+            WHERE d.solicitud_id=s.id AND d.estado='ENTREGADA')
+            AND NOT EXISTS (
+                SELECT 1 FROM dispensacion_eventos e
+                JOIN solicitudes principal ON to_jsonb(principal.id)=e.resultado->'solicitudId'
+                    AND principal.usuario_id=s.usuario_id
+                JOIN dispensaciones_etapas d ON d.solicitud_id=principal.id AND d.estado='ENTREGADA'
+                WHERE e.solicitud_id=s.id AND e.accion='AUTORIZACION_VINCULADA_A_FORMULA'
+            )`;
         if(o.id)sql+=` AND s.id=${add(o.id)}`;
         if(o.paciente)sql+=` AND strpos(lower(concat_ws(' ',u.nombre,u.apellido)),lower(${add(o.paciente)}))>0`;
         if(o.documento)sql+=` AND upper(btrim(u.cedula))=upper(${add(o.documento)})`;
@@ -168,7 +222,7 @@ function createRepository(db = require('../config/database'), notificationsEnabl
             await c.query('INSERT INTO farmacia_asignaciones(solicitud_id,farmacia_id,asignado_por) VALUES($1,$2,$3)',[solicitudId,r.farmacia_id,r.autorizado_por]);
             return {asignacionPendiente:false,destinatarios:await aviso(c,r.farmacia_id,solicitudId,'NUEVA_SOLICITUD','asignada')};
         },
-        listar(farmaciaId,o) {return scoped(farmaciaId,false,async c=>{
+        listar(farmaciaId,o) {return scoped(farmaciaId,false,async (c,direcciones)=>{
             const values=[farmaciaId],where=filtro(o,values);
             const from=`FROM solicitudes s JOIN farmacia_asignaciones fa ON fa.solicitud_id=s.id JOIN usuarios u ON u.id=s.usuario_id WHERE ${AMBITO}`;
             const total=(await c.query(`SELECT count(*)::int AS n ${from}${where}`,values)).rows[0].n;
@@ -182,15 +236,56 @@ function createRepository(db = require('../config/database'), notificationsEnabl
                 LEFT JOIN dispensaciones_etapas d ON d.solicitud_id=s.id AND s.solo_formula
                 WHERE ${AMBITO} GROUP BY 1`,[farmaciaId])).rows;
             const count=Object.fromEntries(groups.map(g=>[g.estado,g.n]));
-            const pedidos=[];for(const {id} of ids)pedidos.push(await pedido(c,farmaciaId,id));
+            const pedidos=[];for(const {id} of ids)pedidos.push(await pedido(c,farmaciaId,id,false,direcciones));
             return {pedidos,resumen:{pendientes:(count.APROBADA||0)+(count.PENDIENTE||0),preparando:count.PREPARANDO||0,listas:count.LISTA||0,entregadas:count.ENTREGADA||0},paginacion:{pagina:o.pagina,tamano:o.take,total,paginas:Math.ceil(total/o.take)}};
+        },true);},
+        detalle:(farmaciaId,id)=>scoped(farmaciaId,false,async (c,direcciones)=>({pedido:await pedido(c,farmaciaId,id,false,direcciones)}),true),
+        vincularAutorizacionConfirmada(farmaciaId,id,origenId){return scoped(farmaciaId,true,async c=>{
+            const target=await pedido(c,farmaciaId,id,true);
+            const source=await pedido(c,farmaciaId,origenId,true);
+            const {rows:[match]}=await c.query(`SELECT
+                a.usuario_id=b.usuario_id AND a.solo_formula AND b.solo_formula AS mismo_paciente,
+                u.cedula IS NOT NULL AND btrim(u.cedula)<>'' AS documento_verificado
+                FROM solicitudes a JOIN solicitudes b ON b.id=$2 JOIN usuarios u ON u.id=a.usuario_id
+                WHERE a.id=$1`,[id,origenId]);
+            const {rows:[accepted]}=await c.query(`SELECT e.clave FROM dispensacion_eventos e
+                WHERE e.solicitud_id=$1 AND e.actor_id=$2 AND e.accion='ACEPTAR_AUTORIZACION'
+                  AND e.resultado->>'estado'='AUTORIZADA'
+                ORDER BY e.fecha DESC,e.clave DESC LIMIT 1`,[origenId,farmaciaId]);
+            const {rows:[linked]}=await c.query(`SELECT resultado FROM dispensacion_eventos WHERE solicitud_id=$1
+                AND accion='AUTORIZACION_RECIBIDA_DE_SOLICITUD' AND entrada->>'origen'=$2::text`,[id,String(origenId)]);
+            if(linked)return {...linked.resultado,repetido:true};
+            if(target.autorizacion_origen_confirmada!==origenId||!match?.mismo_paciente||!match.documento_verificado||!accepted||
+               !['PENDIENTE','APROBADA'].includes(target.estado)||!['PENDIENTE','APROBADA'].includes(source.estado)||
+               target.estado_dispensacion||source.estado_dispensacion!=='AUTORIZADA'||source.formulas.length||
+               source.detalles.length||!(await require('../services/farmacia-formula-archivo.service').formulasDisponibles(target.formulas)).length)
+                throw fallo(409,'VINCULO_NO_DISPONIBLE','La fórmula y la autorización ya no cumplen las condiciones del vínculo confirmado.');
+            const {rows}=await c.query(`INSERT INTO dispensaciones_etapas
+                (solicitud_id,ips_id,farmacia_id,vence_at,estado,autorizadas,saldo,plan,autorizacion_pdf,
+                 autorizacion_nombre,autorizacion_actor_id,autorizacion_fecha)
+                SELECT $1,ips_id,farmacia_id,vence_at,estado,autorizadas,saldo,plan,autorizacion_pdf,
+                       autorizacion_nombre,autorizacion_actor_id,autorizacion_fecha
+                FROM dispensaciones_etapas WHERE solicitud_id=$2 AND farmacia_id=$3 AND estado='AUTORIZADA'
+                AND vence_at>clock_timestamp() AND autorizacion_actor_id IS NOT NULL AND autorizacion_pdf IS NOT NULL
+                AND autorizadas='{}'::jsonb AND saldo='{}'::jsonb AND plan='[]'::jsonb AND visita_activa IS NULL
+                RETURNING solicitud_id`,[id,origenId,farmaciaId]);
+            if(!rows.length)throw fallo(409,'VINCULO_NO_DISPONIBLE','La autorización original no está vigente o ya se procesó.');
+            const entrada=JSON.stringify({origen:origenId,destino:id,aceptacionOriginal:accepted.clave});
+            const resultado={solicitudId:id,estado:'AUTORIZADA'};
+            await c.query(`INSERT INTO dispensacion_eventos(solicitud_id,clave,actor_id,accion,entrada,resultado)
+                VALUES($1,$3,$4,'AUTORIZACION_RECIBIDA_DE_SOLICITUD',$5::jsonb,$6::jsonb),
+                      ($2,$3,$4,'AUTORIZACION_VINCULADA_A_FORMULA',$5::jsonb,$6::jsonb)`,
+                [id,origenId,randomUUID(),farmaciaId,entrada,JSON.stringify(resultado)]);
+            await c.query('UPDATE solicitudes SET updated_at=now() WHERE id IN ($1,$2)',[id,origenId]);
+            await c.query('UPDATE farmacia_asignaciones SET version=version+1 WHERE solicitud_id IN ($1,$2)',[id,origenId]);
+            return resultado;
         });},
-        detalle:(farmaciaId,id)=>scoped(farmaciaId,false,async c=>({pedido:await pedido(c,farmaciaId,id)})),
         aceptarAutorizacion(farmaciaId,id,{version}){return scoped(farmaciaId,true,async c=>{
             const p=await pedido(c,farmaciaId,id,true);
+            if(['PENDIENTE','APROBADA'].includes(p.estado)&&p.estado_dispensacion==='AUTORIZADA'&&p.autorizacion_nombre&&!p.autorizacion_vencida)
+                return {solicitudId:id,estado:'AUTORIZADA',repetido:true};
             if(!['PENDIENTE','APROBADA'].includes(p.estado)||p.version!==version)
                 throw fallo(409,'SOLICITUD_CONFLICTO','Actualiza la solicitud antes de aceptar la autorización.');
-            if(p.estado_dispensacion==='AUTORIZADA')return {solicitudId:id,estado:'AUTORIZADA',repetido:true};
             if(p.estado_dispensacion!=='DOCUMENTADA'||!p.autorizacion_nombre||p.autorizacion_vencida)
                 throw fallo(409,'AUTORIZACION_NO_VIGENTE','Se requiere la autorización PDF vigente para aceptarla.');
             const {rows:[authorization]}=await c.query(`SELECT ips_id,farmacia_id,vence_at,autorizacion_pdf,autorizacion_nombre,
@@ -216,20 +311,20 @@ function createRepository(db = require('../config/database'), notificationsEnabl
             const p=await pedido(c,farmaciaId,id,true);
             if(!['PENDIENTE','APROBADA'].includes(p.estado)||p.version!==version)
                 throw fallo(409,'SOLICITUD_CONFLICTO','Actualiza la solicitud antes de cambiar los medicamentos.');
-            if(!['DOCUMENTADA','AUTORIZADA'].includes(p.estado_dispensacion)||!p.autorizacion_nombre||p.autorizacion_vencida)
-                throw fallo(409,'AUTORIZACION_NO_VIGENTE','Se requiere la autorización PDF vigente antes de guardar medicamentos.');
+            if(p.estado_dispensacion!=='AUTORIZADA'||!p.autorizacion_nombre||p.autorizacion_vencida)
+                throw fallo(409,'AUTORIZACION_NO_VIGENTE','Se requiere una autorización IPS aceptada y vigente antes de guardar medicamentos.');
             if(!(await require('../services/farmacia-formula-archivo.service').formulasDisponibles(p.formulas)).length)
                 throw fallo(409,'FORMULA_NO_DISPONIBLE','La fórmula médica debe estar disponible para revisar el pedido.');
             const {rows:[authorization]}=await c.query(`SELECT ips_id,farmacia_id,vence_at,autorizacion_pdf,autorizacion_nombre,
                 autorizacion_actor_id,estado FROM dispensaciones_etapas WHERE solicitud_id=$1 FOR UPDATE`,[id]);
             const pdf=authorization?.autorizacion_pdf;
-            if(!authorization||authorization.farmacia_id!==farmaciaId||!['DOCUMENTADA','AUTORIZADA'].includes(authorization.estado)||
+            if(!authorization||authorization.farmacia_id!==farmaciaId||authorization.estado!=='AUTORIZADA'||
                 !authorization.autorizacion_actor_id||!authorization.autorizacion_nombre||!pdf||
                 new Date(authorization.vence_at)<=new Date()||pdf.length>5242880||
                 !await require('../validators/vitalix-identidad.validator').validateContent(Buffer.from(pdf)))
                 throw fallo(409,'AUTORIZACION_NO_VIGENTE','La autorización IPS no es auténtica, no está vigente o no corresponde a esta farmacia.');
             const prescritos=new Map(p.detalles.map(item=>[item.medicamento.id,item.cantidad]));
-            if(items.some(item=>!prescritos.has(item.medicamentoId)||item.cantidad>prescritos.get(item.medicamentoId)))
+            if(!p.solo_formula&&items.some(item=>!prescritos.has(item.medicamentoId)||item.cantidad>prescritos.get(item.medicamentoId)))
                 throw fallo(409,'CANTIDADES_NO_AUTORIZADAS','Los medicamentos y cantidades deben estar cubiertos por la fórmula del paciente.');
             const {rows: stock}=await c.query(`SELECT m.id,m.precio,m.stock::int AS libre
               FROM medicamentos m WHERE m.id=ANY($1::int[]) AND m.estado='DISPONIBLE'
@@ -248,12 +343,12 @@ function createRepository(db = require('../config/database'), notificationsEnabl
             const cantidades=Object.fromEntries(items.map(item=>[item.medicamentoId,item.cantidad]));
             const accepted=await c.query(`UPDATE dispensaciones_etapas SET estado='ASIGNADA',autorizadas=$2::jsonb,
                 saldo=$2::jsonb,plan=$3::jsonb,etapa_indice=0,saldo_etapa=$2::jsonb,preparadas='{}'::jsonb
-                WHERE solicitud_id=$1 AND farmacia_id=$4 AND estado IN ('DOCUMENTADA','AUTORIZADA')
+                WHERE solicitud_id=$1 AND farmacia_id=$4 AND estado='AUTORIZADA'
                   AND autorizacion_actor_id IS NOT NULL AND autorizacion_pdf IS NOT NULL AND vence_at>clock_timestamp()
                 RETURNING solicitud_id`,[id,JSON.stringify(cantidades),JSON.stringify([cantidades]),farmaciaId]);
-            if(accepted.rows.length!==1)throw fallo(409,'AUTORIZACION_NO_VIGENTE','La autorización cambió o venció antes de aceptarse.');
+            if(accepted.rows.length!==1)throw fallo(409,'AUTORIZACION_NO_VIGENTE','La autorización cambió o venció antes de guardar los medicamentos.');
             await c.query(`INSERT INTO dispensacion_eventos(solicitud_id,clave,actor_id,accion,entrada,resultado)
-                VALUES($1,$2,$3,'ACEPTAR_AUTORIZACION',$4::jsonb,$5::jsonb)`,[
+                VALUES($1,$2,$3,'GUARDAR_MEDICAMENTOS',$4::jsonb,$5::jsonb)`,[
                 id,randomUUID(),farmaciaId,JSON.stringify({items}),JSON.stringify({estado:'ASIGNADA'})]);
             await c.query('UPDATE solicitudes SET updated_at=now() WHERE id=$1',[id]);
             await c.query('UPDATE farmacia_asignaciones SET version=version+1 WHERE solicitud_id=$1',[id]);

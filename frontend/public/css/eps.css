@@ -24,7 +24,7 @@
   border: 1px solid #cbdad2;
   border-radius: 8px;
   background: white;
-  color: #163e2a;
+  color: #0F172A;
   max-width: 100%;
   font: inherit;
 }
@@ -78,7 +78,7 @@
   width: calc(100% - 32px);
   max-height: 85vh;
   padding: 24px;
-  color: #183e2d;
+  color: #0F172A;
 }
 #epsDialog::backdrop {
   background: #102d2280;

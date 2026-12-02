@@ -1,4 +1,5 @@
 const {archivoPrivado}=require('../services/farmacia-formula-archivo.service');
+const storage=require('../services/private-object-storage');
 const path=require('node:path');
 const {habilitada}=require('../config/farmacia-operacion');
 const service=()=>require('../services/farmacia-operacion.service').createService();
@@ -19,7 +20,9 @@ module.exports={
     ruta:handle((s,r)=>s.ruta(r.usuario,r.params.epsId,r.query,r.body)),
     listar:handle((s,r)=>s.listar(user(r),r.query)),
     detalle:handle((s,r)=>s.detalle(user(r),r.params.id,r.query)),
-    avanzar:handle((s,r)=>Object.hasOwn(r.body||{},'items')
+    avanzar:handle((s,r)=>Object.hasOwn(r.body||{},'autorizacionOrigen')
+        ?s.vincularAutorizacionConfirmada(user(r),r.params.id,r.query,r.body)
+        :Object.hasOwn(r.body||{},'items')
         ?s.guardarItemsFormula(user(r),r.params.id,r.query,r.body)
         :s.avanzar(user(r),r.params.id,r.query,r.body,r.app.get('farmaciaNotificationEvents'))),
     asignar:handle((s,r)=>s.asignar(r.usuario,r.params.id,r.query,r.body,r.app.get('farmaciaNotificationEvents')),201),
@@ -55,6 +58,7 @@ module.exports={
             if(req.query.descarga!=='1')res.set('Content-Disposition',res.get('Content-Disposition').replace(/^attachment/,'inline'));
             res.set('Content-Type',f.tipo_mime);
             res.set('Content-Security-Policy',"default-src 'none'; sandbox");
+            if(storage.remote())return await storage.send(req,res,file);
             res.sendFile(file,{cacheControl:false},e=>{
                 if(!e)return;
                 if(res.headersSent){next(e);return;}
@@ -62,6 +66,10 @@ module.exports={
                 res.removeHeader('Content-Type');
                 error(res,e.status===404||e.code==='ENOENT'?Object.assign(new Error('Fórmula no disponible.'),{status:404}):e);
             });
-        }catch(e){if(e.code==='ENOENT'||e.code==='ENOTDIR')e=Object.assign(new Error('Fórmula no disponible.'),{status:404});error(res,e);}
+        }catch(e){
+            res.removeHeader('Content-Disposition');
+            if(e.code==='ENOENT'||e.code==='ENOTDIR')e=Object.assign(new Error('Fórmula no disponible.'),{status:404});
+            error(res,e);
+        }
     }
 };

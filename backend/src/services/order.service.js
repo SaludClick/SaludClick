@@ -5,7 +5,11 @@ const orderRepository = require("../repositories/order.repository");
 async function solicitarFormula(usuarioId, input, key) {
     require('../config/farmacia-solicitudes').disponibles();
     const file = input.formulaPdf;
-    if (Object.keys(input).length !== 1 || !file || typeof file.nombre !== 'string' ||
+    const solicitudId = input.solicitudId;
+    if (solicitudId != null && (!Number.isSafeInteger(solicitudId) || solicitudId < 1 || solicitudId > 2147483647)) {
+        throw serviceError('Selecciona una solicitud válida.');
+    }
+    if (Object.keys(input).some(field => !['formulaPdf','solicitudId'].includes(field)) || !file || typeof file.nombre !== 'string' ||
         !/\.pdf$/i.test(file.nombre) || file.nombre.length > 180 || /[\p{C}/\\]/u.test(file.nombre) ||
         typeof file.contenido !== 'string' || file.contenido.length > 6990508 ||
         file.contenido.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(file.contenido)) {
@@ -19,7 +23,7 @@ async function solicitarFormula(usuarioId, input, key) {
         await require('./private-file-scanner.service').scanBuffer(pdf, '.pdf');
     }
     const hash = crypto.createHash('sha256').update(JSON.stringify(['formulaPdf', file.nombre])).update(pdf).digest('hex');
-    return orderRepository.crearSolicitudFormula(usuarioId, key.toLowerCase(), hash, file.nombre, pdf);
+    return orderRepository.crearSolicitudFormula(usuarioId, key.toLowerCase(), hash, file.nombre, pdf, solicitudId);
 }
 
 function serviceError(message, status = 400) {

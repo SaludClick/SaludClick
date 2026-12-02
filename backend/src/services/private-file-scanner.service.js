@@ -3,6 +3,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const uploadDir = require("../config/formulas-privadas");
+let remoteScanActive = false;
 
 function scanError(status) {
     return Object.assign(new Error(status === 400
@@ -17,7 +18,8 @@ function runClamScan(file, {
     timeout = Number(process.env.CLAMAV_SCAN_TIMEOUT_MS || 30000)
 } = {}) {
     return new Promise((resolve, reject) => {
-        const args = ["--no-summary", "--infected"];
+        const args = ["--no-summary", "--infected", "--alert-exceeds-max=yes"];
+        if (process.env.PRIVATE_SCANNER_WORKER === "true") args.push("--fail-if-cvd-older-than=2");
         if (databaseDir) args.push(`--database=${databaseDir}`);
         args.push(file);
         let settled = false;
@@ -38,6 +40,35 @@ function runClamScan(file, {
     });
 }
 
+async function scanRemotely(buffer) {
+    if (remoteScanActive || buffer.length > 5 * 1024 * 1024) throw scanError(503);
+    remoteScanActive = true;
+    try {
+        const endpoint = new URL(process.env.PRIVATE_SCAN_URL);
+        if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password) throw scanError(503);
+        const digest = crypto.createHash("sha256").update(buffer).digest("hex");
+        const response = await fetch(endpoint, {
+            method: "POST",
+            body: buffer,
+            redirect: "error",
+            headers: {
+                Authorization: `Bearer ${process.env.PRIVATE_SCAN_TOKEN}`,
+                "Content-Type": "application/octet-stream"
+            },
+            signal: AbortSignal.timeout(Number(process.env.CLAMAV_SCAN_TIMEOUT_MS || 90000))
+        });
+        await response.body?.cancel();
+        if (response.headers.get("X-Scan-SHA256") !== digest) throw scanError(503);
+        if (response.status === 204) return true;
+        if (response.status === 422) throw scanError(400);
+        throw scanError(503);
+    } catch (error) {
+        throw scanError(error.status === 400 ? 400 : 503);
+    } finally {
+        remoteScanActive = false;
+    }
+}
+
 async function scanBuffer(buffer, extension = ".bin", {
     root = uploadDir,
     runner = runClamScan,
@@ -45,6 +76,7 @@ async function scanBuffer(buffer, extension = ".bin", {
     uuid = crypto.randomUUID
 } = {}) {
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw scanError(400);
+    if (process.env.PRIVATE_SCAN_URL) return scanRemotely(buffer);
     const ext = /^\.[a-z0-9]{1,8}$/i.test(extension) ? extension.toLowerCase() : ".bin";
     const quarantine = path.join(root, "quarantine");
     await fsPromises.mkdir(root, { recursive: true, mode: 0o700 });

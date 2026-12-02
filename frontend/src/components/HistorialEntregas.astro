@@ -17,14 +17,14 @@
 </section>
 <script is:inline type="module" src="/js/historial-entregas.js"></script>
 <style is:global>
-  .delivery-history { display:grid; gap:1rem; margin-block:1rem; padding:clamp(1rem,3vw,1.5rem); border:1px solid var(--theme-border,#d7e7df); border-radius:16px; background:var(--theme-surface,#fff); color:var(--theme-text,#14382c); scroll-margin-top:5rem; }
+  .delivery-history { display:grid; gap:1rem; margin-block:1rem; padding:clamp(1rem,3vw,1.5rem); border:1px solid var(--theme-border,#d7e7df); border-radius:16px; background:var(--theme-surface,#fff); color:var(--theme-text,#0F172A); scroll-margin-top:5rem; }
   .delivery-history h2,.delivery-history p { margin:0; }
   .delivery-history form { display:grid; grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr)) auto; gap:.75rem; align-items:end; }
   .delivery-history label { display:grid; gap:.25rem; min-width:0; }
   .delivery-history input { width:100%; min-height:42px; padding:.5rem; border:1px solid var(--theme-border,#c3d9ce); border-radius:8px; background:var(--theme-surface,#fff); color:inherit; font:inherit; }
-  .delivery-history button { min-height:40px; padding:.45rem .8rem; border:1px solid var(--theme-border,#a7c8b7); border-radius:8px; background:var(--theme-surface,#fff); color:var(--theme-text,#164d37); cursor:pointer; }
+  .delivery-history button { min-height:40px; padding:.45rem .8rem; border:1px solid var(--theme-focus,#006B4F); border-radius:8px; background:var(--theme-surface,#fff); color:var(--theme-text,#0F172A); cursor:pointer; }
   .delivery-history button:disabled { opacity:.55; cursor:default; }
-  .delivery-history form button { background:#087451; color:#fff; }
+  .delivery-history form button { background:#006B4F; color:#fff; }
   .delivery-history [data-entregas-lista] { display:grid; gap:.65rem; }
   .delivery-history details { padding:.85rem; border:1px solid var(--theme-border,#dce9e2); border-radius:11px; overflow-wrap:anywhere; }
   .delivery-history summary { font-weight:650; cursor:pointer; }

@@ -1,10 +1,8 @@
 const pool = require("../config/database");
 const { randomUUID } = require('node:crypto');
-const fs = require('node:fs/promises');
-const path = require('node:path');
-const formulasPrivadas = require('../config/formulas-privadas');
+const storage = require('../services/private-object-storage');
 
-async function crearSolicitudFormula(usuarioId, key, hash, nombre, pdf) {
+async function crearSolicitudFormula(usuarioId, key, hash, nombre, pdf, solicitudId) {
     const db = await pool.connect();
     let file, committing = false;
     try {
@@ -12,50 +10,90 @@ async function crearSolicitudFormula(usuarioId, key, hash, nombre, pdf) {
         const { rows: [patient] } = await db.query(
             "SELECT id FROM usuarios WHERE id=$1 AND rol_id=2 AND estado='ACTIVO' FOR SHARE", [usuarioId]);
         if (!patient) throw Object.assign(new Error('La cuenta del paciente no está vigente.'), { status: 403 });
-        const { rows: [created] } = await db.query(
-            `INSERT INTO solicitudes(usuario_id,estado,tipo_entrega,idempotency_key,idempotency_hash,solo_formula)
-             VALUES($1,'PENDIENTE','RECOGER',$2,$3,true)
-             ON CONFLICT(usuario_id,idempotency_key) DO NOTHING RETURNING id`, [usuarioId,key,hash]);
-        if (!created) {
-            const { rows: [previous] } = await db.query(
-                `SELECT s.id,s.estado,s.solo_formula,s.idempotency_hash,
-                   NOT EXISTS(SELECT 1 FROM farmacia_asignaciones a WHERE a.solicitud_id=s.id AND a.activa) AS pendiente
-                 FROM solicitudes s WHERE s.usuario_id=$1 AND s.idempotency_key=$2`, [usuarioId,key]);
-            if (!previous?.solo_formula || previous.idempotency_hash !== hash) throw orderConflict('La clave de envío ya se utilizó.');
-            if (previous.pendiente) throw orderConflict('La solicitud no tiene una farmacia asignada.');
-            const { rows: archivos } = await db.query(`
-                SELECT f.id,f.nombre_archivo,f.nombre_original AS nombre,f.tipo_mime,g.permite_descarga
-                FROM farmacia_formulas_autorizadas g JOIN formulas_medicas f ON f.id=g.formula_id
-                WHERE g.solicitud_id=$1 AND g.activa AND g.autorizado_por=$2
-                  AND f.usuario_id=$2 AND f.estado<>'ELIMINADA' AND f.tipo_mime='application/pdf'`,
-                [previous.id,usuarioId]);
-            const { formulasDisponibles } = require('../services/farmacia-formula-archivo.service');
-            if (!(await formulasDisponibles(archivos)).length)
-                throw orderConflict('No se pudo confirmar el PDF original de la solicitud.');
-            await db.query('COMMIT');
-            return { solicitudId:previous.id,estado:previous.estado,soloFormula:true,asignacionPendiente:false,replayed:true };
-        }
         const farmacia = require('./farmacia-operacion.repository').createRepository();
-        const asignacion = await farmacia.asignarNuevaEn(db,created.id,usuarioId);
-        if (asignacion.asignacionPendiente) throw orderConflict('No hay una farmacia autorizada para tu cuenta. La solicitud no se guardó.');
-        const dir = formulasPrivadas;
-        await fs.mkdir(dir,{recursive:true,mode:0o700});
+        let created, asignacion;
+        if (solicitudId != null) {
+            const { rows: [existing] } = await db.query(`
+                SELECT s.id,d.farmacia_id
+                FROM solicitudes s JOIN dispensaciones_etapas d ON d.solicitud_id=s.id
+                WHERE s.id=$1 AND s.usuario_id=$2 AND s.solo_formula AND s.estado IN ('PENDIENTE','APROBADA')
+                  AND d.estado IN ('DOCUMENTADA','AUTORIZADA') AND d.autorizacion_pdf IS NOT NULL
+                  AND d.vence_at>clock_timestamp()
+                  AND NOT EXISTS(SELECT 1 FROM dispensacion_eventos e WHERE e.solicitud_id=s.id AND e.accion='AUTORIZACION_VINCULADA_A_FORMULA')
+                FOR UPDATE OF s,d`,[solicitudId,usuarioId]);
+            if (!existing) throw orderConflict('La solicitud seleccionada no permite adjuntar la fórmula.');
+            await farmacia.verificarAsignacionEn(db,existing.farmacia_id,existing.id);
+            const { rows: [linked] } = await db.query(`
+                SELECT f.nombre_archivo,f.nombre_original,f.tipo_mime FROM farmacia_formulas_autorizadas g
+                JOIN formulas_medicas f ON f.id=g.formula_id AND f.usuario_id=$2
+                WHERE g.solicitud_id=$1 AND g.autorizado_por=$2 AND g.activa AND f.estado<>'ELIMINADA'
+                LIMIT 1`,[solicitudId,usuarioId]);
+            if (linked) {
+                const {archivoPrivado} = require('../services/farmacia-formula-archivo.service');
+                const original = await archivoPrivado(linked);
+                if (!original || linked.nombre_original!==nombre || !(await storage.read(original)).equals(pdf)) {
+                    throw orderConflict('La solicitud ya tiene una fórmula adjunta.');
+                }
+                await db.query('COMMIT');
+                return {solicitudId,estado:'PENDIENTE',soloFormula:true,asignacionPendiente:false,replayed:true};
+            }
+            created=existing;
+            asignacion={asignacionPendiente:false,destinatarios:[]};
+        } else {
+            ({ rows: [created] } = await db.query(
+                `INSERT INTO solicitudes(usuario_id,estado,tipo_entrega,idempotency_key,idempotency_hash,solo_formula)
+                 VALUES($1,'PENDIENTE','RECOGER',$2,$3,true)
+                 ON CONFLICT(usuario_id,idempotency_key) DO NOTHING RETURNING id`, [usuarioId,key,hash]));
+            if (!created) {
+                const { rows: [previous] } = await db.query(
+                    `SELECT s.id,s.estado,s.solo_formula,s.idempotency_hash,
+                       NOT EXISTS(SELECT 1 FROM farmacia_asignaciones a WHERE a.solicitud_id=s.id AND a.activa) AS pendiente
+                     FROM solicitudes s WHERE s.usuario_id=$1 AND s.idempotency_key=$2`, [usuarioId,key]);
+                if (!previous?.solo_formula || previous.idempotency_hash !== hash) throw orderConflict('La clave de envío ya se utilizó.');
+                if (previous.pendiente) throw orderConflict('La solicitud no tiene una farmacia asignada.');
+                const { rows: archivos } = await db.query(`
+                    SELECT f.id,f.nombre_archivo,f.nombre_original AS nombre,f.tipo_mime,g.permite_descarga
+                    FROM farmacia_formulas_autorizadas g JOIN formulas_medicas f ON f.id=g.formula_id
+                    WHERE g.solicitud_id=$1 AND g.activa AND g.autorizado_por=$2
+                      AND f.usuario_id=$2 AND f.estado<>'ELIMINADA' AND f.tipo_mime='application/pdf'`,
+                    [previous.id,usuarioId]);
+                const { formulasDisponibles } = require('../services/farmacia-formula-archivo.service');
+                if (!(await formulasDisponibles(archivos)).length)
+                    throw orderConflict('No se pudo confirmar el PDF original de la solicitud.');
+                await db.query('COMMIT');
+                return { solicitudId:previous.id,estado:previous.estado,soloFormula:true,asignacionPendiente:false,replayed:true };
+            }
+            if (solicitudId === undefined) {
+                const { rowCount } = await db.query(`
+                    SELECT 1 FROM solicitudes s JOIN dispensaciones_etapas d ON d.solicitud_id=s.id
+                    WHERE s.usuario_id=$1 AND s.solo_formula AND s.estado IN ('PENDIENTE','APROBADA')
+                      AND d.estado IN ('DOCUMENTADA','AUTORIZADA') AND d.autorizacion_pdf IS NOT NULL
+                      AND d.vence_at>clock_timestamp()
+                      AND NOT EXISTS(SELECT 1 FROM farmacia_formulas_autorizadas g WHERE g.solicitud_id=s.id AND g.activa)
+                      AND NOT EXISTS(SELECT 1 FROM dispensacion_eventos e WHERE e.solicitud_id=s.id AND e.accion='AUTORIZACION_VINCULADA_A_FORMULA')
+                    LIMIT 1`,[usuarioId]);
+                if (rowCount) throw orderConflict('Selecciona la solicitud del trámite o confirma que es una nueva solicitud.');
+            }
+            asignacion = await farmacia.asignarNuevaEn(db,created.id,usuarioId);
+            if (asignacion.asignacionPendiente) throw orderConflict('No hay una farmacia autorizada para tu cuenta. La solicitud no se guardó.');
+        }
         const nombreArchivo = randomUUID() + '.pdf';
-        const target = path.join(dir,nombreArchivo);
-        const handle = await fs.open(target,'wx',0o600);
-        file = target;
-        try { await handle.writeFile(pdf); }
-        finally { await handle.close(); }
+        await storage.write(nombreArchivo,pdf,'application/pdf');
+        file = nombreArchivo;
         const formulaId = await require('./formula.repository').crear({
             usuarioId,nombreArchivo,nombreOriginal:nombre,tipoMime:'application/pdf',tamano:pdf.length
         },db);
         await farmacia.autorizarFormulaEn(db,usuarioId,created.id,formulaId,true,{pdfRequerido:true,soloFormula:true});
+        if (solicitudId != null) {
+            await db.query('UPDATE solicitudes SET updated_at=now() WHERE id=$1',[solicitudId]);
+            await db.query('UPDATE farmacia_asignaciones SET version=version+1 WHERE solicitud_id=$1',[solicitudId]);
+        }
         committing = true;
         await db.query('COMMIT');
         return {...asignacion,solicitudId:created.id,estado:'PENDIENTE',soloFormula:true,replayed:false};
     } catch (error) {
         await db.query('ROLLBACK').catch(()=>{});
-        if (file && !committing) await fs.unlink(file).catch(()=>{});
+        if (file && !committing) await storage.remove(file).catch(()=>{});
         throw error;
     } finally {
         db.release();
@@ -230,16 +268,22 @@ async function listarPedidosUsuario(usuarioId) {
     const { rows } = await pool.query(
         `SELECT s.id, s.fecha, s.estado, s.tipo_entrega, s.direccion, s.solo_formula,
                 d.estado AS estado_dispensacion,
+                (s.solo_formula AND s.estado IN ('PENDIENTE','APROBADA') AND d.estado IN ('DOCUMENTADA','AUTORIZADA')
+                 AND d.autorizacion_pdf IS NOT NULL AND d.vence_at>clock_timestamp()
+                 AND NOT EXISTS (SELECT 1 FROM farmacia_formulas_autorizadas g
+                   JOIN formulas_medicas f ON f.id=g.formula_id AND f.usuario_id=s.usuario_id AND f.estado<>'ELIMINADA'
+                   WHERE g.solicitud_id=s.id AND g.activa AND g.autorizado_por=s.usuario_id)
+                 AND NOT EXISTS (SELECT 1 FROM dispensacion_eventos e WHERE e.solicitud_id=s.id AND e.accion='AUTORIZACION_VINCULADA_A_FORMULA')) IS TRUE AS permite_adjuntar_formula,
                 COALESCE(SUM(ds.subtotal), 0) AS total,
                 p.estado AS pago_estado, p.metodo AS pago_metodo,
                 p.marca AS pago_marca, p.ultimos_digitos
          FROM solicitudes s
-         LEFT JOIN dispensaciones_etapas d ON d.solicitud_id=s.id AND s.solo_formula
+         LEFT JOIN dispensaciones_etapas d ON d.solicitud_id=s.id
          LEFT JOIN detalle_solicitud ds ON ds.solicitud_id = s.id
          LEFT JOIN pagos p ON p.solicitud_id = s.id
          WHERE s.usuario_id = $1
          ${require('../config/farmacia-operacion').habilitada()?'AND NOT EXISTS (SELECT 1 FROM solicitudes_ocultas_paciente o WHERE o.usuario_id=s.usuario_id AND o.solicitud_id=s.id)':''}
-         GROUP BY s.id, p.id, d.estado
+         GROUP BY s.id, p.id, d.solicitud_id
          ORDER BY s.fecha DESC`,
         [usuarioId]
     );

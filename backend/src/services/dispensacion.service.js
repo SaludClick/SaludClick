@@ -68,10 +68,11 @@ function normalizar(accion, input) {
     if (!acciones.has(accion)) fail("Acción no permitida.");
     switch (accion) {
         case "ENVIAR_AUTORIZACION": {
-            campos(input, ["nombre","contenido","vence_at"]);
+            campos(input, ["nombre","contenido","vence_at","paciente_id"]);
             const vence=new Date(input.vence_at);
             if(typeof input.vence_at!=="string"||!input.vence_at.endsWith("Z")||!Number.isFinite(vence.getTime()))fail("Vigencia inválida.");
-            return {...leerPdf(input.nombre,input.contenido),vence_at:vence.toISOString()};
+            return {...leerPdf(input.nombre,input.contenido),vence_at:vence.toISOString(),
+                ...(input.paciente_id!==undefined && {paciente_id:id(input.paciente_id)})};
         }
         case "AUTORIZAR":
         case "CORREGIR": {
@@ -122,7 +123,7 @@ function normalizar(accion, input) {
             campos(input, ["visita_id"]);
             return { visita_id: claveVisita(input.visita_id) };
         case "RESULTADO_VISITA":
-            campos(input, ["resultado", "visita_id", "comprobante"]);
+            campos(input, ["resultado", "visita_id", "comprobante", "cedula"]);
             if (input.resultado !== "ENTREGADA" && !fallosVisita.has(input.resultado)) fail("Resultado de visita inválido.");
             if(input.comprobante!==undefined){
                 if(input.resultado!=="ENTREGADA")fail("El comprobante corresponde a una entrega realizada.");
@@ -130,9 +131,9 @@ function normalizar(accion, input) {
                 const {pdf,...comprobante}=leerArchivo(input.comprobante.nombre,input.comprobante.contenido,
                     /\.(?:pdf|jpe?g|png)$/i,"Adjunta un PDF, JPG, JPEG o PNG de hasta 5 MB.");
                 return {resultado:input.resultado,visita_id:claveVisita(input.visita_id),
-                    comprobante,pdf};
+                    cedula:input.cedula,comprobante,pdf};
             }
-            return {resultado:input.resultado,visita_id:claveVisita(input.visita_id)};
+            return {resultado:input.resultado,visita_id:claveVisita(input.visita_id),cedula:input.cedula};
         default:
             campos(input, []);
             return {};
@@ -324,7 +325,13 @@ function createDispensacion(pool) {
         const { rows } = await db.query(`SELECT m.nombre,(item.value)::int AS cantidad
             FROM jsonb_each_text($1::jsonb) item JOIN medicamentos m ON m.id=item.key::int
             ORDER BY m.nombre,m.id`, [JSON.stringify(order.preparadas)]);
-        return { medicamentos: rows, domiciliario_id: order.domiciliario_id };
+        const { rows: formulas } = await db.query(`SELECT f.id::text AS id FROM solicitudes s
+            JOIN farmacia_formulas_autorizadas g ON g.solicitud_id=s.id
+            JOIN formulas_medicas f ON f.id=g.formula_id
+            WHERE s.id=$1 AND g.autorizado_por=s.usuario_id AND f.usuario_id=s.usuario_id
+              AND g.activa AND f.estado<>'ELIMINADA' AND f.tipo_mime='application/pdf'
+            ORDER BY f.id`, [order.solicitud_id]);
+        return { medicamentos: rows, domiciliario_id: order.domiciliario_id, formulas: formulas.map(f => f.id) };
     }
 
     async function verificarPreparacionFormula(db,farmaciaId,pedidoId) {
@@ -502,7 +509,7 @@ function createDispensacion(pool) {
                 WHERE h.farmacia_id=$1 AND h.estado='ENTREGADA'
                   AND NOT EXISTS(SELECT 1 FROM dispensaciones_etapas d WHERE d.solicitud_id=s.id)`:"";
             return one(db,`WITH autorizadas AS (
-                SELECT e.clave,e.fecha,s.id AS solicitud_id,d.estado,d.autorizacion_nombre,d.farmacia_id,
+                SELECT e.clave,e.fecha,s.id AS solicitud_id,e.resultado->>'estado' AS estado,d.autorizacion_nombre,d.farmacia_id,
                     u.nombre,u.apellido,u.cedula,u.tipo_documento,NULL::jsonb AS cantidades_historicas
                 ${entregasFrom} WHERE ${scope.sql} AND ${entregaConfirmada}
                 ${legacy}
@@ -540,6 +547,7 @@ function createDispensacion(pool) {
                   LEFT JOIN LATERAL (
                     SELECT jsonb_agg(jsonb_build_object('id',f.id,'nombre',f.nombre_original,'descarga',g.permite_descarga)
                       ORDER BY f.id) items ${formulaDeEntrega}
+                    AND (e.resultado #> '{entrega,formulas}' IS NULL OR (e.resultado #> '{entrega,formulas}') ? f.id::text)
                   ) formulas ON true
                   LEFT JOIN LATERAL (
                     SELECT jsonb_build_object('id',a.id,'nombre',a.nombre) documento
@@ -553,7 +561,7 @@ function createDispensacion(pool) {
         const key=claveVisita(entrega);
         return tx(async db=>{
             const scope=await ambitoHistorial(db,actor);
-            const staged=await one(db,`SELECT s.id ${entregasFrom}
+            const staged=await one(db,`SELECT s.id,e.resultado #> '{entrega,formulas}' AS formulas ${entregasFrom}
                 WHERE ${scope.sql} AND ${entregaConfirmada} AND s.id=$2 AND e.clave=$3`,[scope.value,pedidoId,key]);
             const legacy=!staged&&scope.farmacia&&tipo==="formula"&&await one(db,`SELECT h.id FROM farmacia_solicitud_eventos h
                 WHERE h.farmacia_id=$1 AND h.solicitud_id=$2 AND h.clave=$3 AND h.estado='ENTREGADA'
@@ -569,13 +577,13 @@ function createDispensacion(pool) {
             const formula=await one(db,`SELECT f.*
                 FROM solicitudes s CROSS JOIN LATERAL (
                     SELECT f.nombre_original AS nombre,f.nombre_archivo,f.tipo_mime,g.permite_descarga
-                    ${formulaDeEntrega} AND f.id=$2
-                ) f WHERE s.id=$1`,[pedidoId,id(formulaId)]);
+                    ${formulaDeEntrega} AND f.id=$2 AND ($3::jsonb IS NULL OR $3::jsonb ? f.id::text)
+                ) f WHERE s.id=$1`,[pedidoId,id(formulaId),staged?.formulas ? JSON.stringify(staged.formulas) : null]);
             if(!formula)fail("Fórmula PDF no disponible.",404);
             if(descarga&&!formula.permite_descarga)fail("El permiso de esta fórmula solo permite consulta.",403);
             const path=await require("./farmacia-formula-archivo.service").archivoPrivado(formula);
             if(!path)fail("Fórmula PDF no disponible.",404);
-            const contenido=await require("node:fs/promises").readFile(path);
+            const contenido=await require("./private-object-storage").read(path);
             if(contenido.length>5242880||!await require("../validators/vitalix-identidad.validator").validateContent(contenido))
                 fail("La fórmula almacenada no es un PDF válido.",409);
             return {nombre:formula.nombre,contenido};
@@ -743,6 +751,8 @@ function createDispensacion(pool) {
         const data = normalizar(accion, input);
         const pdf=data.pdf;
         delete data.pdf;
+        const cedula = typeof data.cedula === "string" ? data.cedula.trim() : "";
+        delete data.cedula;
         if(pdf){
             const valid=data.comprobante
                 ? await validarArchivoComprobante(data.comprobante.nombre,pdf)
@@ -759,6 +769,16 @@ function createDispensacion(pool) {
                     AND u.id=$2 FOR SHARE OF u,a,ie,e`,[member.ips_id,pacienteId]);
                 if(!paciente)fail("Paciente no disponible en tu convenio.",404);
                 const hash=createHash("sha256").update(JSON.stringify([actor.id,member.ips_id,data])).digest("hex");
+                const previous=await one(db,`SELECT id,idempotency_hash FROM solicitudes
+                    WHERE usuario_id=$1 AND idempotency_key=$2`,[pacienteId,clave]);
+                if(!previous && await one(db,`SELECT 1 FROM solicitudes s
+                    JOIN farmacia_formulas_autorizadas g ON g.solicitud_id=s.id AND g.activa AND g.autorizado_por=s.usuario_id
+                    JOIN formulas_medicas f ON f.id=g.formula_id AND f.usuario_id=s.usuario_id AND f.estado<>'ELIMINADA'
+                    WHERE s.usuario_id=$1 AND s.estado IN ('PENDIENTE','APROBADA')
+                    AND NOT EXISTS (SELECT 1 FROM dispensaciones_etapas d WHERE d.solicitud_id=s.id)
+                    LIMIT 1`,[pacienteId])) {
+                    fail("El paciente tiene una fórmula pendiente. Selecciona la solicitud que corresponde al PDF para enviarlo a Farmacia.",409);
+                }
                 const created=await one(db,`INSERT INTO solicitudes
                     (usuario_id,estado,tipo_entrega,solo_formula,idempotency_key,idempotency_hash)
                     VALUES($1,'PENDIENTE','RECOGER',true,$2,$3)
@@ -797,11 +817,26 @@ function createDispensacion(pool) {
                 accion === "AUTORIZAR_RECEPTOR" ? paciente :
                 farmacia && ["RESPONSABLE", "OPERATIVO"].includes(member.perfil);
             if (!autorizado) fail("Operación no autorizada.", 403);
+            if (accion==="ENVIAR_AUTORIZACION" && data.paciente_id!==undefined && data.paciente_id!==solicitud.usuario_id) {
+                fail("La solicitud no corresponde al paciente seleccionado.",409);
+            }
 
             const previous = await one(db, `SELECT resultado, actor_id=$3 AND accion=$4 AND entrada=$5::jsonb AS coincide
                 FROM dispensacion_eventos WHERE solicitud_id=$1 AND clave=$2`, [pedidoId, clave, actor.id, accion, JSON.stringify(data)]);
+            const confirmarEntrega = accion === "RESULTADO_VISITA" && data.resultado === "ENTREGADA";
+            if (confirmarEntrega) {
+                if (!order || (order.domiciliario_id !== actor.id && !previous?.coincide)) fail("Visita no disponible.", 409);
+                const titular = cedula && cedula.length <= 30 && await one(db,
+                    "SELECT 1 FROM usuarios WHERE id=$1 AND btrim(cedula)=$2", [solicitud.usuario_id, cedula]);
+                if (!titular) fail("La cédula no corresponde a este pedido", 409);
+                if (!data.comprobante) fail("Adjunta un PDF, JPG, JPEG o PNG de hasta 5 MB.", 409);
+            }
             if (previous) {
                 if (!previous.coincide) fail("La clave ya se usó con otra operación.", 409);
+                if (confirmarEntrega) {
+                    const { entrega, ...publico } = previous.resultado;
+                    return publico;
+                }
                 return previous.resultado;
             }
             if (data.visita_id && data.visita_id !== order?.visita_activa) fail("La visita cambió.", 409);
@@ -1016,14 +1051,16 @@ function createDispensacion(pool) {
             if(detalleEntregaConfirmada)result.entrega=detalleEntregaConfirmada;
             await db.query(`INSERT INTO dispensacion_eventos (solicitud_id,clave,actor_id,accion,entrada,resultado)
                 VALUES ($1,$2,$3,$4,$5,$6)`, [pedidoId, clave, actor.id, accion, JSON.stringify(data), JSON.stringify(result)]);
+            const publico = { ...result };
+            if (confirmarEntrega) delete publico.entrega;
             if(comprobanteId)notificarFarmacia=["Comprobante de entrega recibido","El comprobante está disponible en el detalle de la solicitud.",`comprobante:${comprobanteId}`];
             if(notificarFarmacia&&require("../config/farmacia-notificaciones").habilitadas()){
                 const [titulo,mensaje,referencia]=notificarFarmacia;
                 const created=await require("../repositories/farmacia-notificacion-eventos.repository").registrarEvento(
                     db,order.farmacia_id,"SOLICITUD_ESTADO",titulo,mensaje,`solicitud:${pedidoId}:${referencia}`);
-                if(created)return {...result,destinatarios:[order.farmacia_id]};
+                if(created)return {...publico,destinatarios:[order.farmacia_id]};
             }
-            return result;
+            return publico;
         });
     }
 
@@ -1069,13 +1106,9 @@ function createDispensacion(pool) {
             if (member?.perfil !== "DOMICILIARIO") fail("Membresía no vigente.", 403);
             const { rows } = await db.query(`SELECT d.solicitud_id, d.visita_activa AS visita_id,
                 d.visita_iniciada AS iniciada, d.vence_at, s.direccion, s.solo_formula,
-                concat_ws(' ',u.nombre,u.apellido) AS paciente,
                 (SELECT count(*)::int FROM dispensacion_adjuntos a
-                 WHERE a.solicitud_id=d.solicitud_id AND a.visita_id=d.visita_activa) AS adjuntos,
-                (SELECT jsonb_agg(jsonb_build_object('nombre',m.nombre,'cantidad',item.value::int) ORDER BY m.nombre)
-                   FROM jsonb_each_text(d.preparadas) item JOIN medicamentos m ON m.id=item.key::int) AS medicamentos
+                 WHERE a.solicitud_id=d.solicitud_id AND a.visita_id=d.visita_activa) AS adjuntos
                 FROM dispensaciones_etapas d JOIN solicitudes s ON s.id=d.solicitud_id
-                JOIN usuarios u ON u.id=s.usuario_id
                 WHERE d.domiciliario_id=$1 AND d.farmacia_id=$2 AND d.estado='EN_REPARTO'
                 ORDER BY d.solicitud_id LIMIT 100`, [actor.id, member.farmacia_id]);
             if (!resumen) return rows;

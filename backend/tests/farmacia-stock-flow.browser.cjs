@@ -26,7 +26,14 @@ test("Farmacia: catálogo global, autorización, preparación y envío al domici
     app.get("/api/farmacia/pedidos", list);
     app.get("/api/farmacia/pedidos/:id", (_req, res) => { calls.push({kind:"detalle"}); res.json({ ok: true, pedido: { ...order } }); });
     app.patch("/api/farmacia/pedidos/:id/estado", (req, res) => {
-        calls.push({ kind: "aceptar", body: req.body });
+        if (!req.body.items.length) {
+            calls.push({ kind: "aceptar", body: req.body });
+            order.estado_dispensacion = "AUTORIZADA";
+            order.autorizacion_aceptada = true;
+            order.version += 1;
+            return res.json({ ok: true });
+        }
+        calls.push({ kind: "guardar", body: req.body });
         order.estado_dispensacion = "ASIGNADA";
         order.detalles = req.body.items.map(item => ({ cantidad: item.cantidad, medicamento: catalog.find(m => m.id === item.medicamentoId) }));
         order.saldo = Object.fromEntries(req.body.items.map(item => [item.medicamentoId, item.cantidad]));
@@ -48,6 +55,7 @@ test("Farmacia: catálogo global, autorización, preparación y envío al domici
         res.json({ ok: true, datos: { visitas: entregaCompletada ? [] : [visita], completadas: entregaCompletada ? [{ solicitud_id: 1, fecha: "2026-12-01T12:00:00Z", estado: "ENTREGADA" }] : [], resumen: { asignadas: visitaIniciada || entregaCompletada ? 0 : 1, enCamino: visitaIniciada && !entregaCompletada ? 1 : 0, completadas: entregaCompletada ? 1 : 0 } } });
     });
     app.get("/api/dispensacion/entregas", (_req, res) => res.json({ ok: true, datos: { total: 1, coincidencias: 1, entregas: entregaCompletada ? [{ clave: "prueba-1", solicitud_id: 1, nombre: "Paciente", apellido: "Prueba", tipo_documento: "CC", cedula: "10000001", fecha: "2026-12-01T12:00:00Z", domiciliario: "Domiciliario Prueba", estado: "ENTREGADA", medicamentos: [{ nombre: "Acetaminofén", cantidad: 3 }], comprobante: { id: 77, nombre: evidenciaRecibida?.nombre || "evidencia-prueba.pdf", solicitud_id: 1, fecha: "2026-12-01T12:00:00Z", domiciliario: "Domiciliario Prueba" } }] : [] } }));
+    app.get("/api/dispensacion/evidencias-sin-pedido", (_req, res) => res.json({ ok: true, datos: { total: 0, coincidencias: 0, evidencias: [] } }));
     app.get("/api/dispensacion/solicitudes/1/adjuntos/77", (req, res) => { calls.push({ kind: "evidencia-consultada", descarga: req.query.descarga === "1" }); res.type("application/pdf").send(Buffer.from("%PDF-1.4\nprueba ficticia\n%%EOF")); });
     app.post("/api/dispensacion/solicitudes/:id/etapas/:accion", (req, res) => {
         calls.push({ kind: req.params.accion, body: req.body });
@@ -62,8 +70,9 @@ test("Farmacia: catálogo global, autorización, preparación y envío al domici
     app.use(express.static(path.resolve(__dirname, "../../frontend/dist")));
     const server = app.listen(0, "127.0.0.1");
     await once(server, "listening");
-    const browser = await abrirEdge();
+    let browser;
     try {
+        browser = await abrirEdge();
         const { send, evaluate, until } = browser;
         const origin = `http://127.0.0.1:${server.address().port}`;
         await send("Network.setBlockedURLs", { urls: ["https://*"] });
@@ -74,33 +83,36 @@ test("Farmacia: catálogo global, autorización, preparación y envío al domici
         await open("/pages/farmacia-solicitudes.html");
         await until(() => evaluate("document.querySelectorAll('.farmacia-order').length===1"));
         await evaluate("document.querySelector('.farmacia-order [data-detail]').click()");
-        await until(() => evaluate("document.querySelector('#farmaciaSolicitudDetalle')?.open===true && !!document.querySelector('#farmaciaSolicitudDetalleContent input[type=search]')"));
-        await evaluate("(()=>{const x=document.querySelector('#farmaciaSolicitudDetalleContent input[type=search]');x.value='aceta';x.dispatchEvent(new Event('input',{bubbles:true}))})()");
-        await until(() => evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].some(b=>b.textContent.includes('Acetaminofén · 7 disponibles'))"));
-        assert.equal(await evaluate("document.querySelector('#farmaciaSolicitudDetalleContent').textContent.includes('Sin existencias propias')"), false);
-        await clickText("Acetaminofén · 7 disponibles");
-        await evaluate("(()=>{const q=document.querySelector('#farmaciaSolicitudDetalleContent input[type=number]');q.value='3';q.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await until(() => evaluate("document.querySelector('#farmaciaSolicitudDetalleContent h3')"));
+        assert.equal(await evaluate("!!document.querySelector('#farmaciaSolicitudDetalleContent input[type=search]')"), false);
 
         order.estado_dispensacion = "DOCUMENTADA";
         order.autorizacion_nombre = "autorizacion-ips-prueba.pdf";
         order.formulas = [{ id: 31, nombre: "formula-paciente.pdf", tipo_mime: "application/pdf", permite_descarga: true }];
         await evaluate("document.querySelector('#farmaciaSolicitudCerrar').click()");
-        await evaluate("document.querySelector('#refreshFarmacia').click()");
+        await evaluate("document.querySelector('#farmaciaOrdersRefresh').click()");
         await until(() => evaluate("document.querySelector('#farmaciaOrders').getAttribute('aria-busy')==='false'"));
         await evaluate("document.querySelector('.farmacia-order [data-detail]').click()");
-        await until(() => evaluate("document.querySelector('#farmaciaSolicitudDetalle')?.open===true && [...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].some(b=>b.textContent==='Aceptar autorización')"));
-        assert.equal(await evaluate("(()=>{const b=[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].find(x=>x.textContent==='Aceptar autorización');return b.parentElement.classList.contains('farmacia-formula-actions')})()"), true);
-        await evaluate("document.querySelector('#farmaciaSolicitudDetalleContent input[type=checkbox]').click()");
-        await until(() => evaluate("![...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].find(b=>b.textContent==='Aceptar autorización').disabled"));
-        await clickText("Aceptar autorización");
+        await until(() => evaluate("document.querySelector('#farmaciaSolicitudDetalle')?.open===true && [...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].some(b=>b.textContent==='Aceptar')"));
+        assert.equal(await evaluate("(()=>{const b=[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].find(x=>x.textContent==='Aceptar');return b.parentElement.classList.contains('farmacia-formula-actions')})()"), true);
+        assert.equal(await evaluate("!!document.querySelector('#farmaciaSolicitudDetalleContent input[type=checkbox]')"), false);
+        await until(() => evaluate("![...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].find(b=>b.textContent==='Aceptar').disabled"));
+        await clickText("Aceptar");
         await until(() => calls.some(c=>c.kind==="aceptar"));
-        assert.deepEqual(calls.find(c=>c.kind==="aceptar").body.items, [{medicamentoId:1,cantidad:3}]);
-        await until(() => evaluate("document.querySelector('#farmaciaSolicitudDetalleContent').textContent.includes('Preparar pedido')"));
-        await clickText("Preparar pedido");
-        await until(() => evaluate("!!document.querySelector('#farmaciaSolicitudDetalleContent select')"));
-        await evaluate("(()=>{const x=document.querySelector('#farmaciaSolicitudDetalleContent select');x.value='5';x.dispatchEvent(new Event('change',{bubbles:true}))})()");
-        await clickText("Asignar domiciliario y enviar");
-        await until(() => evaluate("document.querySelector('#farmaciaSolicitudDetalleContent a')?.textContent==='Gestionar envío'"));
+        assert.deepEqual(calls.find(c=>c.kind==="aceptar").body.items, []);
+        await until(() => evaluate("!!document.querySelector('#farmaciaSolicitudDetalleContent input[type=search]')"));
+        await evaluate("(()=>{const x=document.querySelector('#farmaciaSolicitudDetalleContent input[type=search]');x.value='aceta';x.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await until(() => evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].some(b=>b.getAttribute('aria-label')==='Agregar Acetaminofén')"));
+        assert.equal(await evaluate("document.querySelector('#farmaciaSolicitudDetalleContent').textContent.includes('Sin existencias propias')"), false);
+        await clickText("Agregar");
+        await evaluate("(()=>{const q=document.querySelector('#farmaciaSolicitudDetalleContent input[type=number]');q.value='3';q.dispatchEvent(new Event('input',{bubbles:true}))})()");
+
+        await until(() => evaluate("!!document.querySelector('#farmaciaSolicitudDetalleContent select option[value=\"5\"]')"));
+        await evaluate("(()=>{const f=document.querySelector('#farmaciaSolicitudDetalleContent select').form;f.querySelector('input:not([type])').value='Dirección ficticia';const x=f.querySelector('select');x.value='5';x.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        await evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent [data-formula-editor] button')].find(b=>b.textContent==='Enviar pedido').click()");
+        await until(() => calls.some(c=>c.kind==="guardar"));
+        assert.deepEqual(calls.find(c=>c.kind==="guardar").body.items, [{medicamentoId:1,cantidad:3}]);
+        await until(() => evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent a')].some(a=>a.textContent==='Gestionar envío')"));
         assert.deepEqual(calls.filter(c=>["aceptar","PREPARAR","ASIGNAR_VISITA"].includes(c.kind)).map(c=>c.kind), ["aceptar","PREPARAR","ASIGNAR_VISITA"]);
         assert.deepEqual(calls.find(c=>c.kind==="PREPARAR").body.cantidades, {"1":3});
         assert.equal(calls.find(c=>c.kind==="ASIGNAR_VISITA").body.domiciliario_id, 5);
@@ -110,13 +122,14 @@ test("Farmacia: catálogo global, autorización, preparación y envío al domici
         await open("/pages/domiciliario.html");
         await until(() => evaluate("!!document.querySelector('#visitasAsignadas button')"));
         const assignment = await evaluate("document.querySelector('#visitasAsignadas').textContent");
-        assert.match(assignment, /Acetaminofén × 3/);
-        assert.match(assignment, /Paciente Prueba/);
+        assert.doesNotMatch(assignment, /Acetaminofén/);
+        assert.doesNotMatch(assignment, /Paciente Prueba/);
         assert.match(assignment, /Dirección ficticia/);
         await clickText("Aceptar pedido e iniciar entrega");
         await until(() => evaluate("document.querySelector('#evidenciaAsignada select')?.options.length===2"));
         await evaluate("(()=>{const f=document.querySelector('#evidenciaAsignada');f.elements.entrega.value=f.elements.entrega.options[1].value;f.elements.entrega.dispatchEvent(new Event('change',{bubbles:true}));const result=document.querySelector('#visitasEnCamino select[data-visita]');result.value='ENTREGADA';result.dispatchEvent(new Event('change',{bubbles:true}));const d=new DataTransfer();d.items.add(new File(['%PDF-1.4\\nprueba ficticia\\n%%EOF'],'evidencia-prueba.pdf',{type:'application/pdf'}));f.elements.evidencia.files=d.files;f.elements.evidencia.dispatchEvent(new Event('change',{bubbles:true}));})()");
-        assert.equal(await evaluate("document.querySelector('#evidenciaAsignada button[type=submit]').disabled"), false);
+        assert.equal(await evaluate("document.querySelector('#evidenciaAsignada button[type=submit]').disabled"), true);
+        await evaluate("(()=>{const cedula=document.querySelector('#evidenciaAsignada input[name=cedula]');cedula.value='10000001';cedula.dispatchEvent(new Event('input',{bubbles:true}))})()");
         await evaluate("document.querySelector('#evidenciaAsignada').requestSubmit()");
         await until(() => evaluate("document.querySelector('#evidenciaAsignada [role=status]').textContent.includes('Evidencia enviada')"));
         assert.equal(evidenciaRecibida.nombre, "evidencia-prueba.pdf");
@@ -130,14 +143,14 @@ test("Farmacia: catálogo global, autorización, preparación y envío al domici
         assert.match(history, /10000001/);
         assert.match(history, /Acetaminofén × 3/);
         assert.match(history, /Domiciliario Prueba/);
-        await evaluate("(()=>{const b=[...document.querySelectorAll('#historialEntregas [data-entrega] .delivery-documents button')].find(x=>x.textContent==='Descargar PDF');if(!b)throw Error('No aparece la descarga de la evidencia en el historial');b.click()})()");
+        await evaluate("(()=>{const b=[...document.querySelectorAll('#historialEntregas [data-entrega] .delivery-documents button')].find(x=>x.textContent==='Descargar comprobante de entrega');if(!b)throw Error('No aparece la descarga de la evidencia en el historial');b.click()})()");
         await until(() => calls.some(c=>c.kind==="evidencia-consultada" && c.descarga));
 
         await open("/pages/ips.html");
         await until(() => evaluate("document.querySelector('#historialEntregas details[data-entrega]')?.textContent.includes('evidencia-prueba.pdf')"));
         assert.match(await evaluate("document.querySelector('#historialEntregas [data-entrega]').textContent"), /evidencia-prueba.pdf/);
     } finally {
-        await browser.cerrar();
+        await browser?.cerrar();
         server.closeAllConnections();
         await new Promise(resolve => server.close(resolve));
     }

@@ -104,7 +104,7 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
         assert.deepEqual(await stock(), { stock: 5 });
         let { visita_id } = await asignar();
         const visits = await operations.misVisitas(await actor(5));
-        assert.deepEqual(visits[0].medicamentos, [{ nombre: "Medicamento ficticio", cantidad: 4 }]);
+        assert.ok(!Object.hasOwn(visits[0], "medicamentos"));
         await step(5, 10, "INICIAR_VISITA", { visita_id });
         const document = await PDFDocument.create();
         document.addPage();
@@ -135,7 +135,7 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
         assert.deepEqual(signed, { solicitud_id: 10, estado: "EN_REPARTO", visita_id });
         await step(8, 10, "FIRMAR", signature, signatureKey);
         const deliveryKey = randomUUID();
-        const delivery = { visita_id, resultado: "ENTREGADA", comprobante: { nombre: adjunto.nombre, contenido: adjunto.contenido } };
+        const delivery = { visita_id, resultado: "ENTREGADA", cedula: "10000001", comprobante: { nombre: adjunto.nombre, contenido: adjunto.contenido } };
         if (native) {
             const attempts = await Promise.allSettled([
                 step(5, 10, "RESULTADO_VISITA", delivery, deliveryKey),

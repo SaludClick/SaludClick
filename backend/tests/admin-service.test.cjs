@@ -1,7 +1,6 @@
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const Module = require('node:module');
-const path = require('node:path');
 
 const calls = [];
 const unlinkCalls = [];
@@ -23,8 +22,8 @@ const repository = {
     }
 };
 
-const fsPromises = {
-    unlink: async file => {
+const storage = {
+    remove: async file => {
         unlinkCalls.push(file);
         if (unlinkError) throw unlinkError;
     }
@@ -34,7 +33,7 @@ const originalLoad = Module._load;
 Module._load = function(request, parent, isMain) {
     if (/admin\.service\.js$/.test(parent?.filename || '')) {
         if (request === '../repositories/admin.repository') return repository;
-        if (request === 'fs/promises') return fsPromises;
+        if (request === './private-object-storage') return storage;
     }
     return originalLoad.call(this, request, parent, isMain);
 };
@@ -97,7 +96,7 @@ test('account deletion unlinks only safe formula names and skips invalid paths',
 
     assert.deepEqual(calls, [{ operation: 'eliminarCuenta', id: 22 }]);
     assert.equal(unlinkCalls.length, 1);
-    assert.equal(path.basename(unlinkCalls[0]), validFormulaFile);
+    assert.equal(unlinkCalls[0], validFormulaFile);
     assert.equal(loggedErrors.length, 3);
 });
 

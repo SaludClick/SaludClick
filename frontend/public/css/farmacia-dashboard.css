@@ -1,22 +1,22 @@
 /* Styles for the pharmacy dashboard route. */
 #farmaciaApp[data-farmacia-module="dashboard"] {
-    --ph-ink: #0b203b;
-    --ph-muted: #344962;
-    --ph-line: #d8e4ef;
-    --ph-card: #fff;
-    --ph-bg: #f3f8fc;
-    --ph-accent: #008f99;
+    --ph-ink: #0F172A;
+    --ph-muted: #475569;
+    --ph-line: #DCE8E0;
+    --ph-card: #FFFFFF;
+    --ph-bg: #F5F7F8;
+    --ph-accent: #006B4F;
     --ph-gap: clamp(.8rem, 1.15vw, 1.25rem);
     background: var(--ph-bg);
     color: var(--ph-ink);
     font-family: "Segoe UI", system-ui, sans-serif;
 }
 #farmaciaApp[data-farmacia-module="dashboard"][data-panel-menu] .admin-sidebar {
-    background: radial-gradient(ellipse 100% 22% at 55% 104%, #075d6b 0 94%, #064357 95% 99%, transparent 100%), #06243c;
+    background: radial-gradient(ellipse 100% 22% at 55% 104%, #06382F 0 94%, #06382F 95% 99%, transparent 100%), #06382F;
     padding-inline: .8rem;
 }
 #farmaciaApp[data-farmacia-module="dashboard"] .admin-brand { font-size: clamp(1.35rem, 2vw, 2rem); }
-#farmaciaApp[data-farmacia-module="dashboard"] .admin-brand-mark { background: #008d98; }
+#farmaciaApp[data-farmacia-module="dashboard"] .admin-brand-mark { background: #006B4F; }
 #farmaciaApp[data-farmacia-module="dashboard"] .admin-brand small { color: #dceefa; }
 #farmaciaApp[data-farmacia-module="dashboard"] .admin-nav-caption {
     margin: 2rem .85rem .6rem;
@@ -30,7 +30,7 @@
     font-size: clamp(.86rem, 1vw, 1rem);
 }
 #farmaciaApp[data-farmacia-module="dashboard"] .admin-side-link i { color: inherit; font-size: 1.16rem; }
-#farmaciaApp[data-farmacia-module="dashboard"] .admin-side-link:is(.active, :hover) { background: #008b99; color: #fff; }
+#farmaciaApp[data-farmacia-module="dashboard"] .admin-side-link:is(.active, :hover) { background: #107555; color: #FFFFFF; }
 #farmaciaApp[data-farmacia-module="dashboard"] .admin-sidebar-bottom { margin: 1.25rem .75rem 0; }
 #farmaciaApp[data-farmacia-module="dashboard"] .admin-topbar {
     min-height: clamp(4.25rem, 5.1vw, 5.4rem);
@@ -88,13 +88,13 @@
     min-height: clamp(5.7rem, 6.2vw, 6.6rem);
     padding: .65rem clamp(.85rem, 1.8vw, 1.9rem);
     border-radius: 1rem;
-    background: linear-gradient(108deg, #035969, #008f98);
-    color: #fff;
+    background: linear-gradient(108deg, #06382F, #006B4F);
+    color: #FFFFFF;
 }
 .sc-farmacia-banner h2 { margin: 0; color: inherit; font-size: clamp(1.3rem, 1.8vw, 1.9rem); line-height: 1.15; }
-.sc-farmacia-banner p { margin: .18rem 0 0; color: #e9ffff; font-size: clamp(.86rem, 1.15vw, 1.2rem); }
-.sc-farmacia-banner-icon { display: grid; place-items: center; font-size: clamp(2rem, 4vw, 4.2rem); color: #dafbff; text-shadow: 4px 6px #037984; }
-.sc-farmacia-pulse { color: #8ce4eb; opacity: .5; font-size: clamp(2.25rem, 4.5vw, 4.5rem); margin-inline: 1rem; }
+.sc-farmacia-banner p { margin: .18rem 0 0; color: #EAF7F0; font-size: clamp(.86rem, 1.15vw, 1.2rem); }
+.sc-farmacia-banner-icon { display: grid; place-items: center; font-size: clamp(2rem, 4vw, 4.2rem); color: #EAF7F0; text-shadow: 4px 6px #006B4F; }
+.sc-farmacia-pulse { color: #C9E9DC; opacity: .5; font-size: clamp(2.25rem, 4.5vw, 4.5rem); margin-inline: 1rem; }
 .sc-farmacia-tools, .sc-farmacia-shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
 .sc-farmacia-tools { padding-block: .3rem; }
 .sc-farmacia-period > summary, .sc-farmacia-tools a { color: var(--ph-ink); font-size: .86rem; font-weight: 650; cursor: pointer; }
@@ -104,10 +104,10 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: var(--ph-gap);
 }
-.sc-farmacia-tone-0 { --ph-tint: #e5f3ff; --ph-icon: #cce8fa; --ph-tone: #008eae; }
-.sc-farmacia-tone-1 { --ph-tint: #e3f9f4; --ph-icon: #c7f2e6; --ph-tone: #009b62; }
+.sc-farmacia-tone-0 { --ph-tint: #EAF7F0; --ph-icon: #C9E9DC; --ph-tone: #006B4F; }
+.sc-farmacia-tone-1 { --ph-tint: #EAF7F0; --ph-icon: #C9E9DC; --ph-tone: #006B4F; }
 .sc-farmacia-tone-2 { --ph-tint: #fff7e7; --ph-icon: #fceccb; --ph-tone: #c98700; }
-.sc-farmacia-tone-3 { --ph-tint: #efedfc; --ph-icon: #e5dffd; --ph-tone: #6944be; }
+.sc-farmacia-tone-3 { --ph-tint: #EAF7F0; --ph-icon: #C9E9DC; --ph-tone: #006B4F; }
 #farmaciaApp[data-farmacia-module="dashboard"] #farmaciaDashboardMetrics .farmacia-metric {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
@@ -119,7 +119,7 @@
     border: 1px solid var(--ph-line);
     background: linear-gradient(110deg, var(--ph-tint), color-mix(in srgb, var(--ph-tint) 60%, var(--ph-card)));
     box-shadow: none;
-    color: #0b203b;
+    color: #0F172A;
 }
 #farmaciaApp[data-farmacia-module="dashboard"] #farmaciaDashboardMetrics .farmacia-metric-icon {
     grid-row: 1 / span 4;
@@ -137,7 +137,7 @@
 }
 #farmaciaApp[data-farmacia-module="dashboard"] #farmaciaDashboardMetrics .farmacia-metric > :not(.farmacia-metric-icon) { grid-column: 2; }
 #farmaciaApp[data-farmacia-module="dashboard"] #farmaciaDashboardMetrics .farmacia-metric strong { color: inherit; line-height: 1; }
-#farmaciaApp[data-farmacia-module="dashboard"] #farmaciaDashboardMetrics .farmacia-metric small { color: #344962; font-size: .78rem; }
+#farmaciaApp[data-farmacia-module="dashboard"] #farmaciaDashboardMetrics .farmacia-metric small { color: #475569; font-size: .78rem; }
 .sc-farmacia-charts, .sc-farmacia-lower { display: grid; gap: var(--ph-gap); min-width: 0; }
 .sc-farmacia-charts { grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); margin-top: var(--ph-gap); }
 .sc-farmacia-lower { grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); }
@@ -185,7 +185,7 @@
 }
 .sc-farmacia-month-pair span { width: min(38%, 1.8rem); border-radius: .3rem .3rem 0 0; }
 .sc-farmacia-month-pair .pending, .sc-farmacia-series-key .pending::before { background: linear-gradient(#31c5c3, #8ce8df); }
-.sc-farmacia-month-pair .complete, .sc-farmacia-series-key .complete::before { background: linear-gradient(#008492, #28c7bf); }
+.sc-farmacia-month-pair .complete, .sc-farmacia-series-key .complete::before { background: linear-gradient(#15803D, #107555); }
 .sc-farmacia-stock-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; margin: .95rem 0; }
 .sc-farmacia-stock-metrics > div {
     display: grid;
@@ -212,7 +212,7 @@
     font-size: .82rem;
 }
 .sc-farmacia-dashboard .farmacia-activity:last-child { border-bottom: 0; }
-.sc-farmacia-dashboard .farmacia-activity i { display: grid; place-items: center; width: 2.35rem; aspect-ratio: 1; border-radius: 50%; color: #008883; background: #def7f3; }
+.sc-farmacia-dashboard .farmacia-activity i { display: grid; place-items: center; width: 2.35rem; aspect-ratio: 1; border-radius: 50%; color: #006B4F; background: #EAF7F0; }
 .sc-farmacia-dashboard .farmacia-activity a { display: block; color: var(--ph-ink); }
 .sc-farmacia-dashboard .farmacia-activity time { margin-left: .5rem; color: var(--ph-muted); }
 .sc-farmacia-secondary { margin-top: 1rem; }

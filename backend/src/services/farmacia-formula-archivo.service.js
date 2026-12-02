@@ -1,7 +1,6 @@
-const fs = require('node:fs/promises');
 const path = require('node:path');
 
-const root = require('../config/formulas-privadas');
+const storage = require('./private-object-storage');
 const extensions = {
     'application/pdf': '.pdf',
     'image/jpeg': '.jpg',
@@ -13,15 +12,7 @@ async function archivoPrivado(formula) {
     const name = formula.nombre_archivo;
     if (typeof name !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\.(pdf|png|jpg|webp)$/i.test(name)
         || path.extname(name).toLowerCase() !== extensions[formula.tipo_mime]) return null;
-    try {
-        const directory = await fs.realpath(root);
-        const file = await fs.realpath(path.join(directory, name));
-        if (path.dirname(file) !== directory || !(await fs.stat(file)).isFile()) return null;
-        return file;
-    } catch (error) {
-        if (['ENOENT', 'ENOTDIR', 'EACCES'].includes(error.code)) return null;
-        throw error;
-    }
+    return storage.locate(name);
 }
 
 async function formulasDisponibles(formulas) {

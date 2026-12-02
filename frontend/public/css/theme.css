@@ -1,9 +1,9 @@
 html[data-theme="light"] {
     color-scheme: light;
-    --theme-surface: #fff;
-    --theme-text: #173832;
+    --theme-surface: #FFFFFF;
+    --theme-text: #0F172A;
     --theme-border: #748982;
-    --theme-focus: #006653;
+    --theme-focus: #006B4F;
 }
 
 html[data-theme="dark"] {
@@ -18,8 +18,8 @@ html[data-theme="dark"] {
     --theme-focus: #b1d9c9;
     --theme-link: #b3dbc9;
     --theme-selected: #354c47;
-    --theme-action: #366459;
-    --theme-action-hover: #407367;
+    --theme-action: #006B4F;
+    --theme-action-hover: #107555;
     --ad-bg: var(--theme-bg);
     --ad-card: var(--theme-surface);
     --ad-ink: var(--theme-text);
@@ -242,7 +242,7 @@ html[data-theme="dark"] body :is(.ad-card, .auth-panel, .navbar, .dropdown-menu,
 }
 
 html[data-theme="dark"] body :is(.ad-sidebar, .admin-sidebar, .sidebar) {
-    background: var(--theme-surface);
+    background: #06382F;
     color: var(--theme-text);
 }
 
@@ -251,8 +251,8 @@ html[data-theme="dark"] body :is(.ad-sidebar nav a, .admin-side-link, .sidebar n
 }
 
 html[data-theme="dark"] body :is(.ad-sidebar nav a, .admin-side-link, .sidebar nav a):is(:hover, .active, [aria-current="page"]) {
-    background: var(--theme-selected);
-    color: var(--theme-text);
+    background: #107555;
+    color: #FFFFFF;
 }
 
 html[data-theme="dark"] body :is(.orders-table, .historial-table, .farmacia-table, .ad-workspace table) :is(td, th) {

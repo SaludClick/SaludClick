@@ -28,7 +28,7 @@ function crearOrigen({ obtenerConexion = obtenerConexionEPS } = {}) {
             throw e;
         });
     }
-    async function leerAutorizados(epsId, {buscar='',pagina=1,take=25,inicial='',tipo_documento='',identificador,estadisticas=false}={}) {
+    async function leerAutorizados(epsId, {buscar='',pagina=1,take=25,inicial='',tipo_documento='',identificador,estadisticas=false,incluirDireccion=false}={}) {
         if(typeof epsId!=='string'||!epsId||epsId.length>80)throw fallo('EPS no válida.');
         const {prisma,esquema}=obtenerConexion();
         if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(esquema))throw fallo('Esquema EPS inválido.');
@@ -41,7 +41,7 @@ function crearOrigen({ obtenerConexion = obtenerConexionEPS } = {}) {
                 : Prisma.sql`a.id::text = ${identificador}`;
             const [counts]=await tx.$queryRaw`SELECT count(*)::int AS activos,count(DISTINCT a.id)::int AS unicos,count(*) FILTER(WHERE ${filtro})::int AS filtrados FROM ${tabla} a WHERE ${where}`;
             if(counts.activos!==counts.unicos)throw fallo('La fuente EPS contiene identificadores ausentes o duplicados. Se requiere revisión.');
-            const pacientes=await tx.$queryRaw`SELECT a.id::text AS identificador,a.nombres::text,a.apellidos::text,a.documento::text,a.tipo_documento::text,a.correo::text,a.estado::text FROM ${tabla} a WHERE ${where} AND ${filtro} ORDER BY a.apellidos,a.nombres,a.id LIMIT ${take} OFFSET ${(pagina-1)*take}`;
+            const pacientes=await tx.$queryRaw`SELECT a.id::text AS identificador,a.nombres::text,a.apellidos::text,a.documento::text,a.tipo_documento::text,a.correo::text,a.estado::text ${incluirDireccion?Prisma.sql`,a.direccion::text`:Prisma.empty} FROM ${tabla} a WHERE ${where} AND ${filtro} ORDER BY a.apellidos,a.nombres,a.id LIMIT ${take} OFFSET ${(pagina-1)*take}`;
             if(pacientes.some(p=>typeof p.identificador!=='string'||!p.identificador||p.identificador.length>256||/[\x00-\x1f\x7f]/.test(p.identificador))||new Set(pacientes.map(p=>p.identificador)).size!==pacientes.length)throw fallo('La fuente EPS contiene identificadores inválidos o duplicados.');
             const resultado = {pacientes,totalActivos:counts.activos,total:counts.filtrados};
             if (estadisticas) {

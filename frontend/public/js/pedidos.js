@@ -27,10 +27,22 @@ if (checkAuthGuard()) {
             const formulaForm = document.getElementById('nuevaSolicitudFormula');
             const formulaFile = document.getElementById('archivoSolicitudFormula');
             const formulaResult = document.getElementById('resultadoSolicitudFormula');
+            const tramite = document.createElement('select');
+            const tramiteLabel = document.createElement('label');
+            tramiteLabel.textContent = 'Solicitud para la fórmula ';
+            tramiteLabel.append(tramite);
+            tramiteLabel.hidden = true;
+            formulaForm.prepend(tramiteLabel);
+            tramite.append(new Option('Nueva solicitud', ''));
             let formulaKey;
+            tramite.addEventListener('change', () => { formulaKey = undefined; });
             formulaFile.addEventListener('change', () => { formulaKey = undefined; });
             formulaForm.addEventListener('submit', async event => {
                 event.preventDefault();
+                if (!tramiteLabel.hidden && !tramite.value) {
+                    formulaResult.textContent = 'Selecciona la solicitud del trámite.';
+                    return;
+                }
                 const file = formulaFile.files[0];
                 if (!file || !/\.pdf$/i.test(file.name) || !file.size || file.size > 5 * 1024 * 1024) {
                     formulaResult.textContent = 'Selecciona un PDF de hasta 5 MB.';
@@ -38,7 +50,7 @@ if (checkAuthGuard()) {
                 }
                 const button = formulaForm.querySelector('button');
                 if(button.disabled)return;
-                button.disabled = formulaFile.disabled = true;
+                button.disabled = formulaFile.disabled = tramite.disabled = true;
                 formulaResult.textContent = 'Enviando fórmula…';
                 try {
                     const contenido = await new Promise((resolve, reject) => {
@@ -50,7 +62,7 @@ if (checkAuthGuard()) {
                     formulaKey ||= crypto.randomUUID();
                     const receipt = await apiFetch('/api/pedidos', {
                         method:'POST', headers:{'Idempotency-Key':formulaKey},
-                        body:JSON.stringify({formulaPdf:{nombre:file.name,contenido}})
+                        body:JSON.stringify({formulaPdf:{nombre:file.name,contenido}, ...(!tramiteLabel.hidden && {solicitudId:tramite.value==='nueva'?null:Number(tramite.value)})})
                     });
                     if (receipt?.ok !== true || receipt.soloFormula !== true || receipt.asignacionPendiente !== false ||
                         !Number.isSafeInteger(receipt.solicitudId) || receipt.solicitudId < 1) {
@@ -63,7 +75,7 @@ if (checkAuthGuard()) {
                 } catch (error) {
                     formulaResult.textContent = error.message;
                 } finally {
-                    button.disabled = formulaFile.disabled = false;
+                    button.disabled = formulaFile.disabled = tramite.disabled = false;
                 }
             });
 
@@ -792,7 +804,7 @@ if (checkAuthGuard()) {
                 return node;
             };
             function orderCard(order) {
-                const status = order.solo_formula ? estadoSolicitudFormula(order.estado_dispensacion) : legacyStates[order.estado] || 'Por confirmar';
+                const status = (order.solo_formula || order.estado_dispensacion) ? estadoSolicitudFormula(order.estado_dispensacion) : legacyStates[order.estado] || 'Por confirmar';
                 const article = make('article', '', 'patient-order');
                 const header = make('div', '', 'patient-order-heading');
                 const identity = make('div', '');
@@ -828,6 +840,15 @@ if (checkAuthGuard()) {
                 try {
                     const {pedidos} = await apiFetch('/api/pedidos');
                     const orders = [...new Map(pedidos.map(order => [order.id, order])).values()];
+                    if (!tramite.disabled || !background) {
+                        const previousSelection = tramite.value;
+                        const available = orders.filter(order => order.permite_adjuntar_formula);
+                        tramite.replaceChildren(new Option('Selecciona la solicitud', ''), new Option('Nueva solicitud', 'nueva'), ...available.map(order =>
+                            new Option('Solicitud #' + order.id, String(order.id))));
+                        tramite.value = previousSelection === 'nueva' || available.some(order => String(order.id) === previousSelection) ? previousSelection : '';
+                        if (tramite.value !== previousSelection) formulaKey = undefined;
+                        tramiteLabel.hidden = !available.length;
+                    }
                     list.replaceChildren(...orders.map(orderCard));
                     status.textContent = orders.length ? '' : 'Todavía no tienes solicitudes. Carga tu fórmula médica para empezar.';
                 } catch (error) {

@@ -204,7 +204,7 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
             res.end(JSON.stringify(pathname.endsWith('/inventario') ? {
                 ok: true, paginacion, resumen: { total: 1, disponibles: 1, agotados: 0, inactivos: 0, inconsistentes: 0, desconocidos: 0 }, medicamentos: [{ id: 1, nombre: 'Acetaminofén', stock: 10, presentacion: null, requiere_formula: false, requisitoFormula: 'NO_REQUIERE', disponibilidad: 'DISPONIBLE', estado: 'DISPONIBLE', categoria: { nombre: 'Analgésicos' } }]
             } : /\/pedidos\/\d+$/.test(pathname) ? { ok: true, pedido } : {
-                ok: true, paginacion, pedidos: [pedido], resumen: { pendientes: 1, preparando: 0, listas: 0, entregadas: 0 }
+                ok: true, paginacion, pedidos: farmaciaStatus === 'ENTREGADA' ? [] : [pedido], resumen: { pendientes: Number(farmaciaStatus === 'APROBADA'), preparando: Number(farmaciaStatus === 'PREPARANDO'), listas: Number(farmaciaStatus === 'LISTA'), entregadas: Number(farmaciaStatus === 'ENTREGADA') }
             }));
             return;
         }
@@ -604,16 +604,17 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
         await until(() => evaluate('document.querySelectorAll("#farmaciaInventory tr").length === 1'));
         assert.match(await evaluate('document.querySelector("#farmaciaInventory").textContent'), /Acetaminof\u00e9n/);
         await go('/pages/farmacia-solicitudes.html');
-        await until(() => evaluate('document.querySelector(".farmacia-order button") !== null'));
+        await until(() => evaluate('document.querySelector(".farmacia-order-actions button") !== null'));
         assert.equal(await evaluate('document.querySelector("#farmaciaMain").hidden'), false);
         assert.equal(await evaluate('document.querySelectorAll("#farmaciaOrders img").length'), 0);
         for (const status of ['PREPARANDO', 'LISTA', 'ENTREGADA']) {
-            await click('.farmacia-order button');
+            await click('.farmacia-order-actions button');
             await click('#farmaciaSolicitudConfirmar');
-            await until(() => evaluate(`document.querySelector('.farmacia-order h3')?.textContent.includes('${({PREPARANDO:'En preparación',LISTA:'Lista',ENTREGADA:'Entregada'})[status]}')`));
+            if (status === 'ENTREGADA') await until(() => evaluate('document.querySelectorAll(".farmacia-order").length === 0'));
+            else await until(() => evaluate(`document.querySelector('.farmacia-order h3')?.textContent.includes('${({PREPARANDO:'En preparación',LISTA:'Lista',ENTREGADA:'Entregada'})[status]}')`));
         }
         assert.equal(farmaciaUpdates, 3);
-        assert.equal(await evaluate('document.querySelectorAll(".farmacia-order button").length'), 1);
+        assert.equal(await evaluate('document.querySelectorAll(".farmacia-order").length'), 0);
         const before = farmaciaRequests;
         await evaluate(`for (const s of [localStorage,sessionStorage]) s.setItem('saludclick_user',JSON.stringify({nombre:'Prueba',rol:2}))`);
         await send('Page.navigate', { url: base + '/pages/farmacia.html' });
@@ -665,48 +666,30 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
         await go('/pages/medicamentos.html?buscar=IBUPROFENO'); await until(catalogReady); assert.deepEqual(await visibleNames(),['Ibuprofeno']);
         await click('#limpiarMedicamentos'); assert.equal((await visibleNames()).length,5); assert.equal(await evaluate('location.search'),'');
     });
-    await t.test('agregar cinco, duplicado, cantidades, eliminar, persistencia y vaciar', async () => {
+    await t.test('catálogo informativo sin borradores ni pedidos', async () => {
         await until(catalogReady);
-        assert.equal(await evaluate('document.querySelector("#confirmarPedido").disabled'),true);
-        for (const id of [1,2,3,4,5]) await click(`[data-medicamento-id="${id}"]`);
-        assert.equal((await state()).borrador.length,5);
-        await click('[data-medicamento-id="1"]'); assert.equal((await state()).borrador.length,5); assert.equal((await state()).borrador[0].cantidad,2);
-        await clickCartControl('Acetaminofén', 1); assert.equal((await state()).borrador[0].cantidad,3);
-        await clickCartControl('Acetaminofén', 0); await clickCartControl('Acetaminofén', 0); assert.equal((await state()).borrador[0].cantidad,1);
-        await setCartQuantity('Acetaminofén', -2);
-        assert.equal((await state()).borrador[0].cantidad,1);
-        await go('/pages/medicamentos.html'); assert.equal((await state()).borrador.length,5);
-        await until(() => evaluate('document.querySelector("#totalSeleccionado").textContent === "5"'));
-        await clickCartControl('Acetaminofén', 2); assert.equal((await state()).borrador.length,4);
-        await click('#vaciarPedido'); assert.equal((await state()).borrador.length,0);
-        assert.equal(await evaluate('document.querySelector("#confirmarPedido").disabled'),true);
+        const before = await state(), requests = orderRequests;
+        assert.equal(await evaluate("document.querySelectorAll('[data-medicamento-id], #confirmarPedido, #vaciarPedido, #totalSeleccionado').length"), 0);
+        await value('#buscadorMedicamentos', 'loratadina'); await click('#buscarMedicamentos');
+        assert.deepEqual(await visibleNames(), ['Loratadina']);
+        await go('/pages/medicamentos.html'); await until(catalogReady);
+        assert.deepEqual(await state(), before); assert.equal(orderRequests, requests);
     });
-    await t.test('confirmar dirige al checkout y conserva el borrador local', async () => {
-        await until(catalogReady);
-        for (const id of [1,2,3,4,5]) await click(`[data-medicamento-id="${id}"]`);
-        const before = await state();
-        await click('#confirmarPedido');
-        await esperarPagina('/pages/pedidos.html');
-        assert.equal(await evaluate('location.hash'), '#checkout');
-        assert.deepEqual(await state(), before);
-        await until(() => evaluate('document.querySelectorAll("#carritoPedido tr").length === 5'));
-        assert.equal(await evaluate('document.querySelectorAll("#carritoPedido tr").length'), 5);
-        assert.equal(await evaluate('document.querySelector("#resultadoPago").hidden'), true);
+    await t.test('Inicio muestra el catálogo y conserva la carga de fórmula', async () => {
+        await go('/pages/dashboard.html');
+        await until(() => evaluate("document.querySelector('.patient-catalog-grid')?.getAttribute('aria-busy') === 'false'"));
+        assert.equal(await evaluate("document.querySelector('main h1').textContent"), 'Catálogo de medicamentos');
+        assert.equal(await evaluate("document.querySelectorAll('.patient-catalog-grid article').length"), 5);
+        await click('.role-hero-action'); await esperarPagina('/pages/pedidos.html');
+        assert.equal(await evaluate('location.hash'), '#solicitarFormula');
     });
-    await t.test('doble clic de pago envía una sola solicitud de pedido', async () => {
-        await evaluate(`localStorage.setItem('saludclick_pedido_temporal_v1',JSON.stringify({version:1,borrador:[{id:1,cantidad:1}],confirmados:[]}))`);
-        await go('/pages/pedidos.html');
-        await until(() => evaluate('document.querySelector("#pagarPedido") && !document.querySelector("#pagarPedido").disabled'));
-        for (const [id,text] of [['titular','Usuario de prueba'],['numero','4242424242424242'],['vencimiento','12/30'],['cvv','123']]) await value('#'+id,text);
-        const before = orderRequests;
-        assert.equal(await evaluate(`(()=>{const button=document.querySelector('#pagarPedido');button.click();button.click();return button.disabled})()`),true);
-        await until(() => Promise.resolve(orderRequests === before + 1));
-        await until(() => evaluate('!document.querySelector("#pagarPedido").disabled'));
-        assert.equal(orderRequests,before+1);
-        assert.match(orderIdempotencyKeys.at(-1), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
-        await click('#pagarPedido');
-        await until(() => Promise.resolve(orderRequests === before + 2));
-        assert.equal(orderIdempotencyKeys.at(-1), orderIdempotencyKeys.at(-2));
+    await t.test('buscar repetidamente en Inicio no envía pedidos', async () => {
+        await go('/pages/dashboard.html'); const before = orderRequests;
+        await value('#patientCatalogSearch','omeprazol');
+        await evaluate("document.querySelector('.patient-catalog-search').requestSubmit();document.querySelector('.patient-catalog-search').requestSubmit()");
+        await until(() => evaluate("document.querySelector('.patient-catalog-grid h2')?.textContent === 'Omeprazol'"));
+        assert.equal(await evaluate("document.querySelectorAll('.patient-catalog-grid article').length"), 1);
+        assert.equal(orderRequests,before);
     });
     await t.test('perfil: validaciÃ³n, guardar sin falso Ã©xito y cancelar', async () => {
         await evaluate(`sessionStorage.removeItem('saludclick_user')`);
@@ -729,10 +712,13 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
         try {
             await go('/pages/dashboard.html');
             await until(() => evaluate('document.querySelector("#dashboardEstado").dataset.state === "loaded"'));
-            await click('#menuToggle'); assert.equal(await evaluate('document.querySelector("#menu").classList.contains("active")'),true);
-            assert.equal(await evaluate('document.querySelector("#bienvenida").textContent'),'¡Bienvenido, Prueba!');
+            await click('[aria-controls=patientSidebar]');
+            assert.equal(await evaluate("document.querySelector('[data-panel-menu]').dataset.panelOpen"), 'true');
+            await click('#patientSidebar [data-panel-close]');
+            assert.match(await evaluate('document.querySelector("#bienvenida").textContent'), /Prueba/);
             await click('#logout'); await until(() => evaluate('location.pathname === "/login.html"'));
-            assert.equal(await evaluate('localStorage.getItem("saludclick_token")'),null); assert.ok(await state());
+            assert.equal(await evaluate('localStorage.getItem("saludclick_token")'),null);
+            assert.equal(await evaluate('sessionStorage.getItem("saludclick_token")'),null);
         } finally { dashboardFixture = null; }
     });
     await t.test('farmacia consulta inventario, avanza pedidos y rechaza usuarios ajenos', async () => {
@@ -741,16 +727,17 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
         await until(() => evaluate('document.querySelectorAll("#farmaciaInventory tr").length === 1'));
         assert.match(await evaluate('document.querySelector("#farmaciaInventory").textContent'), /Acetaminof\u00e9n/);
         await go('/pages/farmacia-solicitudes.html');
-        await until(() => evaluate('document.querySelector(".farmacia-order button") !== null'));
+        await until(() => evaluate('document.querySelector(".farmacia-order-actions button") !== null'));
         assert.equal(await evaluate('document.querySelector("#farmaciaMain").hidden'), false);
         assert.equal(await evaluate('document.querySelectorAll("#farmaciaOrders img").length'), 0);
         for (const status of ['PREPARANDO', 'LISTA', 'ENTREGADA']) {
-            await click('.farmacia-order button');
+            await click('.farmacia-order-actions button');
             await click('#farmaciaSolicitudConfirmar');
-            await until(() => evaluate(`document.querySelector('.farmacia-order h3')?.textContent.includes('${({PREPARANDO:'En preparación',LISTA:'Lista',ENTREGADA:'Entregada'})[status]}')`));
+            if (status === 'ENTREGADA') await until(() => evaluate('document.querySelectorAll(".farmacia-order").length === 0'));
+            else await until(() => evaluate(`document.querySelector('.farmacia-order h3')?.textContent.includes('${({PREPARANDO:'En preparación',LISTA:'Lista',ENTREGADA:'Entregada'})[status]}')`));
         }
         assert.equal(farmaciaUpdates, 3);
-        assert.equal(await evaluate('document.querySelectorAll(".farmacia-order button").length'), 1);
+        assert.equal(await evaluate('document.querySelectorAll(".farmacia-order").length'), 0);
         const before = farmaciaRequests;
         await evaluate(`for (const s of [localStorage,sessionStorage]) s.setItem('saludclick_user',JSON.stringify({nombre:'Prueba',rol:2}))`);
         await send('Page.navigate', { url: base + '/pages/farmacia.html' });
@@ -768,7 +755,7 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
         await evaluate(`for (const s of [localStorage,sessionStorage]) { s.setItem('saludclick_token','frontend-test-only'); s.setItem('saludclick_user',JSON.stringify({nombre:'Farmacia de prueba',rol:3})); }`);
         await go('/pages/farmacia.html');
         await until(() => evaluate('document.querySelector("#farmaciaMain")?.hidden === false'));
-        assert.equal(await evaluate('document.querySelector("#farmaciaMain h1").textContent'), 'Panel de control');
+        assert.equal(await evaluate('document.querySelector("#farmaciaMain h1").textContent'), 'Panel de farmacia');
         assert.deepEqual(await evaluate('[...document.querySelectorAll(".admin-side-link span")].map(n=>n.textContent)'), ['Dashboard','Solicitudes','Usuarios','Inventario','Medicamentos','Notificaciones','Perfil']);
         assert.equal(await evaluate('document.querySelectorAll("#farmaciaMedicamentos,#farmaciaInventory,#farmaciaOrders,#farmaciaNotificationsList").length'), 0);
         await send('Emulation.setDeviceMetricsOverride', {width:375,height:812,deviceScaleFactor:1,mobile:true});
@@ -791,7 +778,7 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
         assert.equal(await evaluate('document.querySelector("#epsDashboardEntidad").textContent'), 'EPS de prueba');
         assert.equal(await evaluate('document.querySelectorAll(".admin-side-link").length'), 8);
         assert.deepEqual(await evaluate('[...document.querySelectorAll(".admin-side-link")].map(link => link.querySelector("span")?.textContent.trim())'), [
-            'Dashboard', 'Afiliados', 'Farmacias vinculadas', 'Solicitudes', 'Notificaciones', 'Reportes', 'Perfil', 'Gestión EPS'
+            'Dashboard', 'Afiliados', 'Farmacias vinculadas', 'Solicitudes', 'Notificaciones', 'Reportes', 'Perfil', 'Gestión IPS'
         ]);
         assert.equal(await evaluate('document.querySelectorAll(".eps-nav-disabled[aria-disabled=true]").length'), 0);
         assert.equal(await evaluate('document.getElementById("epsNavSolicitudes").getAttribute("href")'), '#solicitudes');
@@ -870,7 +857,7 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
             const access = await evaluate(`(async () => {
                 const { puedeAcceder, PAGINAS_PRIVADAS } = await import('/js/roles.js');
                 const route = ${JSON.stringify(route)};
-                return { role: [2, 1, 3, 4].find(rol => puedeAcceder(route, { rol })),
+                return { role: [2, 1, 3, 4, 5].find(rol => puedeAcceder(route, { rol })),
                     restricted: PAGINAS_PRIVADAS.has(route) };
             })()`);
             assert.equal((await fetch(base + route)).status, 200, route);
@@ -999,43 +986,19 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
         await login(); await esperarPagina('/pages/dashboard.html');
         assert.equal(await evaluate(`sessionStorage.getItem('${destinoKey}')`),null);
     });
-    await t.test('sin sesiÃ³n no se modifica el pedido aunque la pÃ¡gina ya estuviera abierta', async () => {
-        const actions = [
-            () => click('[data-medicamento-id="1"]'),
-            () => clickCartControl('Acetaminofén', 1),
-            () => clickCartControl('Acetaminofén', 0),
-            () => clickCartControl('Acetaminofén', 2),
-            () => click('#vaciarPedido'),
-            () => click('#confirmarPedido')
-        ];
-        for (const action of actions) {
-            await go('/pages/medicamentos.html');
-            await until(catalogReady);
-            if (!(await state()).borrador.some(item=>item.id===1)) await click('[data-medicamento-id="1"]');
-            const before = await state(); await sinSesion(); await action(); await esperarPagina('/login.html');
-            assert.deepEqual(await state(),before);
-            await login(); await esperarPagina('/pages/medicamentos.html');
-        }
+    await t.test('el catálogo privado revalida la sesión antes de buscar', async () => {
+        await go('/pages/medicamentos.html'); await until(catalogReady); const before = orderRequests;
+        await sinSesion(); await click('#buscarMedicamentos'); await esperarPagina('/login.html');
+        assert.equal(orderRequests, before); await login(); await esperarPagina('/pages/medicamentos.html');
     });
-    await t.test('sesiÃ³n: cinco medicamentos, confirmar, logout limpia destino y volver exige login', async () => {
-        await evaluate(`sessionStorage.clear(); localStorage.setItem('saludclick_token','frontend-test-only'); localStorage.setItem('saludclick_user',JSON.stringify({nombre:'Prueba',correo:'prueba@example.com',rol:2}))`);
-        await go('/pages/medicamentos.html'); await until(catalogReady); await click('#vaciarPedido');
-        for (const [index,id] of [1,2,3,4,5].entries()) {
-            await click(`[data-medicamento-id="${id}"]`);
-            await until(async () => (await state()).borrador.length === index + 1);
-        }
-        assert.equal((await state()).borrador.length,5);
-        await click('#confirmarPedido'); await esperarPagina('/pages/pedidos.html');
-        assert.equal(await evaluate('location.hash'),'#checkout');
-        await until(() => evaluate('document.querySelectorAll("#carritoPedido tr").length === 5'));
-        assert.equal(await evaluate('document.querySelectorAll("#carritoPedido tr").length'),5);
-        const before = await state();
-        await go('/pages/dashboard.html'); await evaluate(`sessionStorage.setItem('${destinoKey}','/pages/perfil.html')`);
+    await t.test('logout limpia el destino y bloquea el regreso a pedidos', async () => {
+        await evaluate("sessionStorage.clear(); localStorage.setItem('saludclick_token','frontend-test-only'); localStorage.setItem('saludclick_user',JSON.stringify({nombre:'Prueba',rol:2}))");
+        await go('/pages/dashboard.html');
+        await evaluate('sessionStorage.setItem(' + JSON.stringify(destinoKey) + ', "/pages/perfil.html")');
         await click('#logout'); await esperarPagina('/login.html');
-        assert.equal(await evaluate(`sessionStorage.getItem('${destinoKey}')`),null);
+        assert.equal(await evaluate('sessionStorage.getItem(' + JSON.stringify(destinoKey) + ')'),null);
         assert.equal(await evaluate('localStorage.getItem("saludclick_token") || sessionStorage.getItem("saludclick_token")'),null);
         await send('Page.navigate',{url:base+'/pages/pedidos.html'}); await esperarPagina('/login.html');
-        assert.deepEqual(await state(),before);
     });
     async function abrirInicioReal() {
         await send('Page.navigate',{url:nativeBase+'/index.html'});
@@ -1392,7 +1355,7 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
             await medicationPage({medicamentos:[]});
             await until(() => evaluate(`document.querySelector('#catalogoEstado').dataset.state==='empty'`));
             assert.equal(await evaluate(`document.querySelectorAll('.mc-card').length`),0);
-            assert.equal(await evaluate(`document.querySelector('#confirmarPedido').disabled`),true);
+            assert.equal(await evaluate(`document.querySelector('#confirmarPedido') === null`),true);
             await medicationPage({status:500});
             await until(() => evaluate(`document.querySelector('#catalogoEstado').dataset.state==='error'`));
             assert.equal(await evaluate(`document.querySelectorAll('.mc-card').length`),0);
@@ -1401,11 +1364,11 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
             await until(catalogReady);
         });
         await t.test('medicamentos: categorias reales, presentacion, receta y disponibilidad sin inferencias', async () => {
-            await medicationPage({medicamentos:medicamentos.map((med,i)=>({...med,presentacion:i===0?'Caja de prueba x 20':null,requiere_formula:i===0?true:null,...(i===1?{stock:0}:{})}))});
+            await medicationPage({medicamentos:medicamentos.map((med,i)=>({...med,descripcion:i===0?null:med.descripcion,presentacion:i===0?'Caja de prueba x 20':null,requiere_formula:i===0?true:null,...(i===1?{stock:0}:{})}))});
             await until(catalogReady);
             assert.match(await evaluate(`document.querySelector('[data-catalog-id="1"]').textContent`),/Caja de prueba x 20/);
-            assert.match(await evaluate(`document.querySelector('[data-catalog-id="1"]').textContent`),/Requiere fórmula/);
-            assert.equal(await evaluate(`document.querySelector('[data-medicamento-id="2"]').disabled`),true);
+            assert.equal(await evaluate(`document.querySelector('[data-catalog-id="1"] .mc-availability').textContent`),'Disponible');
+            assert.equal(await evaluate(`document.querySelector('[data-catalog-id="2"] .mc-availability').textContent`),'No disponible');
             await value('#filtroCategoriaMedicamentos','1');
             await evaluate(`document.querySelector('#filtroCategoriaMedicamentos').dispatchEvent(new Event('change'))`);
             assert.deepEqual(await visibleNames(),['Acetaminofén']);
@@ -1413,33 +1376,24 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
             assert.equal((await visibleNames()).length,0);
             assert.match(await evaluate(`document.querySelector('#catalogoEstado').textContent`),/coincidan/);
         });
-        await t.test('medicamentos: limita cantidades segun stock sin crear pedidos desde el catalogo', async () => {
-            await medicationPage({medicamentos:medicamentos.map((med,i)=>({...med,stock:i===0?2:med.stock}))});
-            await until(catalogReady);
-            const before=orderRequests;
-            await click('[data-medicamento-id="1"]');await click('[data-medicamento-id="1"]');
-            assert.equal((await state()).borrador[0].cantidad,2);
-            assert.equal(await evaluate(`document.querySelector('[data-medicamento-id="1"]').disabled`),true);
-            await setCartQuantity('Acetaminofén',3);
-            assert.equal((await state()).borrador[0].cantidad,2);
+        await t.test('medicamentos: el stock se presenta sin acciones de compra', async () => {
+            await medicationPage({medicamentos:medicamentos.map((med,i)=>({...med,stock:i===0?0:med.stock}))});
+            await until(catalogReady); const before=orderRequests;
+            assert.equal(await evaluate(`document.querySelector('[data-catalog-id="1"] .mc-availability').textContent`),'No disponible');
+            assert.equal(await evaluate("document.querySelectorAll('#catalogoMedicamentos button, [data-medicamento-id], #vaciarPedido').length"),0);
             assert.equal(orderRequests,before);
-            await click('#vaciarPedido');
-            assert.equal(await evaluate(`document.querySelector('[data-medicamento-id="1"]').disabled`),false);
-            assert.equal(await evaluate(`document.querySelector('#catalogoMedicamentos table')===null&&document.querySelector('#detallePedido table')===null`),true);
-            assert.equal(await evaluate(`document.querySelector('#tituloPedido').textContent.includes('Mi pedido temporal')`),false);
         });
-        await t.test('medicamentos: pagina tarjetas sin perder filtros ni seleccion', async () => {
+        await t.test('medicamentos: pagina tarjetas y conserva la búsqueda por nombre', async () => {
             await medicationPage({medicamentos:Array.from({length:30},(_,i)=>({...medicamentos[0],id:i+1,nombre:'Catalogo '+String(i+1).padStart(2,'0')}))});
             await until(() => evaluate(`document.querySelectorAll('.mc-card').length===24`));
             await click('#verMasMedicamentos');
             assert.equal(await evaluate(`document.querySelectorAll('.mc-card').length`),30);
-            await click('[data-medicamento-id="30"]');
-            assert.equal((await state()).borrador[0].id,30);
+            assert.ok((await visibleNames()).includes('Catalogo 30'));
             await value('#buscadorMedicamentos','Catalogo 30');await click('#buscarMedicamentos');
             assert.deepEqual(await visibleNames(),['Catalogo 30']);
         });
         await t.test('medicamentos: escritorio y movil sin desbordamiento; imagenes de referencia', async () => {
-            await medicationPage();await until(catalogReady);await click('[data-medicamento-id="1"]');
+            await medicationPage();await until(catalogReady);
             const screenshots=fs.mkdtempSync(path.join(os.tmpdir(),'saludclick-medication-preview-'));
             for(const width of [1440,768,390,320]) {
                 await send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:false});
@@ -1473,7 +1427,7 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
             assert.equal(await evaluate(`Boolean(document.querySelector('#totalGastado'))`), false);
             assert.equal(await evaluate(`document.querySelector('#nombreUsuarioTop').textContent`), 'Ana');
             assert.equal(await evaluate(`document.querySelector('#patientTracking [aria-current="step"]').textContent`), 'Enviado');
-            assert.equal(await evaluate(`document.querySelector('#catalogoTitulo + p + a').getAttribute('href')`), 'medicamentos.html');
+            assert.equal(await evaluate("document.querySelector('#catalogoTitulo').textContent"), 'Catálogo de medicamentos');
             assert.equal(await evaluate(`JSON.parse(sessionStorage.getItem('saludclick_user')).nombre`), 'Ana');
             assert.equal(await evaluate(`localStorage.getItem('saludclick_token')`), null);
             for (const width of [1440,768,390,320]) {
