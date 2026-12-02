@@ -33,7 +33,7 @@ function createService(repo=require('../repositories/farmacia-operacion.reposito
             v.objeto(q,[]);
             const input=v.itemsFormula(body);
             solicitudesDisponibles();
-            require('../config/farmacia-stock').disponible();
+            if(!input.items.length)return repo.aceptarAutorizacion(user.id,v.entero(id),input);
             return repo.guardarItemsFormula(user.id,v.entero(id),input);
         },
         async asignar(user,id,q,body,notify){v.objeto(q,[]);v.objeto(body,['farmaciaId']);const pharmacy=v.entero(body.farmaciaId);id=v.entero(id);solicitudesDisponibles();const result=await repo.asignar(user.id,id,pharmacy);if(result.destinatarios.length&&notify)try{await notify(result.destinatarios);}catch{}return {solicitudId:id,farmaciaId:pharmacy};},

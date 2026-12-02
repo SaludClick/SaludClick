@@ -24,7 +24,7 @@ function documentActions(label, name, path, allowDownload = true) {
         button.addEventListener('click', async () => {
             button.disabled = true;
             status.textContent = '';
-            try { await descargarProtegido(preview ? path : path + '&descarga=1', name, { mostrar: preview }); }
+            try { await descargarProtegido(preview ? path : path + (path.includes('?') ? '&' : '?') + 'descarga=1', name, { mostrar: preview }); }
             catch (error) { status.textContent = error.message; }
             finally { button.disabled = false; }
         });
@@ -38,6 +38,18 @@ function deliveryCard(delivery, opened) {
     const details = node('details');
     details.dataset.entrega = delivery.clave;
     details.open = opened.has(delivery.clave);
+    if(delivery.sin_pedido){
+        const when=date.format(new Date(delivery.fecha));
+        details.append(node('summary','Evidencia sin pedido asociado · '+when),
+            node('p','Domiciliario: '+(delivery.domiciliario||'Sin domiciliario registrado')),
+            node('p','Estado: Evidencia recibida sin pedido asociado.'));
+        const documents=node('div');documents.className='delivery-documents';
+        documents.append(node('h3','Evidencia recibida'),documentActions(
+            'Evidencia sin pedido asociado',delivery.nombre,
+            '/api/dispensacion/evidencias-sin-pedido/'+encodeURIComponent(delivery.id)));
+        details.append(documents);
+        return details;
+    }
     const patient = delivery.nombre + ' ' + delivery.apellido;
     const when = date.format(new Date(delivery.fecha));
     details.append(
@@ -87,21 +99,26 @@ if (section && checkAuthGuard()) {
         const params = new URLSearchParams(filters);
         params.set('pagina', String(page));
         try {
-            const { datos } = await apiFetch('/api/dispensacion/entregas?' + params);
+            const [{datos},{datos:evidence}] = await Promise.all([
+                apiFetch('/api/dispensacion/entregas?' + params),
+                apiFetch('/api/dispensacion/evidencias-sin-pedido?' + params)
+            ]);
             if (request !== sequence) return;
-            pages = Math.max(1, Math.ceil(datos.coincidencias / 10));
+            pages = Math.max(1, Math.ceil(datos.coincidencias / 10), Math.ceil((evidence.total||0) / 10));
             if (page > pages) { page = pages; return load(); }
             total.textContent = 'Total de entregas realizadas: ' + datos.total +
-                (datos.coincidencias === datos.total ? '' : ' · Coincidencias: ' + datos.coincidencias);
+                (datos.coincidencias === datos.total ? '' : ' · Coincidencias: ' + datos.coincidencias)+
+                (evidence.total ? ' · Evidencias sin pedido asociado: '+evidence.total : '');
             index.textContent = 'Página ' + page + ' de ' + pages;
             previous.disabled = page === 1;
             next.disabled = page === pages;
-            notice.textContent = datos.entregas.length ? '' : 'No se encontraron entregas.';
-            const snapshot = JSON.stringify(datos.entregas);
+            notice.textContent = datos.entregas.length||evidence.evidencias.length ? '' : 'No se encontraron entregas.';
+            const records=[...datos.entregas,...evidence.evidencias].sort((a,b)=>new Date(b.fecha)-new Date(a.fecha));
+            const snapshot = JSON.stringify(records);
             if (rendering !== snapshot) {
                 rendering = snapshot;
                 const opened = new Set([...list.querySelectorAll('details[open]')].map(item => item.dataset.entrega));
-                list.replaceChildren(...datos.entregas.map(delivery => deliveryCard(delivery, opened)));
+                list.replaceChildren(...records.map(delivery => deliveryCard(delivery, opened)));
             }
         } catch (error) {
             if (request === sequence && (!silent || [401, 403, 404].includes(error.status))) {

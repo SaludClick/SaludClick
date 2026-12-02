@@ -36,7 +36,7 @@ function transicion(body) {
 }
 function itemsFormula(body) {
     objeto(body,['items','version','autorizacionConfirmada']);
-    if(body.autorizacionConfirmada!==true||!Array.isArray(body.items)||body.items.length<1||body.items.length>50)throw bad();
+    if(body.autorizacionConfirmada!==true||!Array.isArray(body.items)||body.items.length>50)throw bad();
     const items=body.items.map(item=>{
         objeto(item,['medicamentoId','cantidad']);
         const cantidad=entero(item.cantidad);

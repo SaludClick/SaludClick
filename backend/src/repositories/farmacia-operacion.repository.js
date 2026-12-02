@@ -1,5 +1,5 @@
 const { registrarEvento } = require('./farmacia-notificacion-eventos.repository');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 const { fallo } = require('../config/farmacia-operacion');
 const { operacion } = require('../services/farmacia-operacion.rules');
 // El ámbito depende de asignación persistente Y vínculo EPS vigente Y afiliación
@@ -186,22 +186,58 @@ function createRepository(db = require('../config/database'), notificationsEnabl
             return {pedidos,resumen:{pendientes:(count.APROBADA||0)+(count.PENDIENTE||0),preparando:count.PREPARANDO||0,listas:count.LISTA||0,entregadas:count.ENTREGADA||0},paginacion:{pagina:o.pagina,tamano:o.take,total,paginas:Math.ceil(total/o.take)}};
         });},
         detalle:(farmaciaId,id)=>scoped(farmaciaId,false,async c=>({pedido:await pedido(c,farmaciaId,id)})),
+        aceptarAutorizacion(farmaciaId,id,{version}){return scoped(farmaciaId,true,async c=>{
+            const p=await pedido(c,farmaciaId,id,true);
+            if(!['PENDIENTE','APROBADA'].includes(p.estado)||p.version!==version)
+                throw fallo(409,'SOLICITUD_CONFLICTO','Actualiza la solicitud antes de aceptar la autorización.');
+            if(p.estado_dispensacion==='AUTORIZADA')return {solicitudId:id,estado:'AUTORIZADA',repetido:true};
+            if(p.estado_dispensacion!=='DOCUMENTADA'||!p.autorizacion_nombre||p.autorizacion_vencida)
+                throw fallo(409,'AUTORIZACION_NO_VIGENTE','Se requiere la autorización PDF vigente para aceptarla.');
+            const {rows:[authorization]}=await c.query(`SELECT ips_id,farmacia_id,vence_at,autorizacion_pdf,autorizacion_nombre,
+                autorizacion_actor_id,estado FROM dispensaciones_etapas WHERE solicitud_id=$1 FOR UPDATE`,[id]);
+            const pdf=authorization?.autorizacion_pdf;
+            if(!authorization||authorization.farmacia_id!==farmaciaId||authorization.estado!=='DOCUMENTADA'||
+                !authorization.autorizacion_actor_id||!authorization.autorizacion_nombre||!pdf||
+                new Date(authorization.vence_at)<=new Date()||pdf.length>5242880||
+                !await require('../validators/vitalix-identidad.validator').validateContent(Buffer.from(pdf)))
+                throw fallo(409,'AUTORIZACION_NO_VIGENTE','La autorización IPS no es auténtica, no está vigente o no corresponde a esta farmacia.');
+            const updated=await c.query(`UPDATE dispensaciones_etapas SET estado='AUTORIZADA'
+                WHERE solicitud_id=$1 AND farmacia_id=$2 AND estado='DOCUMENTADA'
+                  AND autorizacion_actor_id IS NOT NULL AND autorizacion_pdf IS NOT NULL AND vence_at>clock_timestamp()
+                RETURNING solicitud_id`,[id,farmaciaId]);
+            if(updated.rows.length!==1)throw fallo(409,'AUTORIZACION_NO_VIGENTE','La autorización cambió o venció antes de aceptarse.');
+            await c.query(`INSERT INTO dispensacion_eventos(solicitud_id,clave,actor_id,accion,entrada,resultado)
+                VALUES($1,$2,$3,'ACEPTAR_AUTORIZACION','{}'::jsonb,$4::jsonb)`,[id,randomUUID(),farmaciaId,JSON.stringify({estado:'AUTORIZADA'})]);
+            await c.query('UPDATE solicitudes SET updated_at=now() WHERE id=$1',[id]);
+            await c.query('UPDATE farmacia_asignaciones SET version=version+1 WHERE solicitud_id=$1',[id]);
+            return {solicitudId:id,estado:'AUTORIZADA'};
+        });},
         guardarItemsFormula(farmaciaId,id,{items,version}){return scoped(farmaciaId,true,async c=>{
             const p=await pedido(c,farmaciaId,id,true);
             if(!['PENDIENTE','APROBADA'].includes(p.estado)||p.version!==version)
                 throw fallo(409,'SOLICITUD_CONFLICTO','Actualiza la solicitud antes de cambiar los medicamentos.');
-            if(p.estado_dispensacion!=='DOCUMENTADA'||!p.autorizacion_nombre||p.autorizacion_vencida)
+            if(!['DOCUMENTADA','AUTORIZADA'].includes(p.estado_dispensacion)||!p.autorizacion_nombre||p.autorizacion_vencida)
                 throw fallo(409,'AUTORIZACION_NO_VIGENTE','Se requiere la autorización PDF vigente antes de guardar medicamentos.');
             if(!(await require('../services/farmacia-formula-archivo.service').formulasDisponibles(p.formulas)).length)
                 throw fallo(409,'FORMULA_NO_DISPONIBLE','La fórmula médica debe estar disponible para revisar el pedido.');
-            const {rows: stock}=await c.query(`SELECT m.id,m.precio,(x.cantidad-x.reservado)::int AS libre
-              FROM farmacia_existencias x JOIN medicamentos m ON m.id=x.medicamento_id
-              WHERE x.farmacia_id=$1 AND m.id=ANY($2::int[]) AND m.estado IS NOT NULL AND m.estado<>'INACTIVO'
-              AND m.precio IS NOT NULL ORDER BY m.id FOR SHARE OF x,m`,[farmaciaId,items.map(item=>item.medicamentoId)]);
+            const {rows:[authorization]}=await c.query(`SELECT ips_id,farmacia_id,vence_at,autorizacion_pdf,autorizacion_nombre,
+                autorizacion_actor_id,estado FROM dispensaciones_etapas WHERE solicitud_id=$1 FOR UPDATE`,[id]);
+            const pdf=authorization?.autorizacion_pdf;
+            if(!authorization||authorization.farmacia_id!==farmaciaId||!['DOCUMENTADA','AUTORIZADA'].includes(authorization.estado)||
+                !authorization.autorizacion_actor_id||!authorization.autorizacion_nombre||!pdf||
+                new Date(authorization.vence_at)<=new Date()||pdf.length>5242880||
+                !await require('../validators/vitalix-identidad.validator').validateContent(Buffer.from(pdf)))
+                throw fallo(409,'AUTORIZACION_NO_VIGENTE','La autorización IPS no es auténtica, no está vigente o no corresponde a esta farmacia.');
+            const prescritos=new Map(p.detalles.map(item=>[item.medicamento.id,item.cantidad]));
+            if(items.some(item=>!prescritos.has(item.medicamentoId)||item.cantidad>prescritos.get(item.medicamentoId)))
+                throw fallo(409,'CANTIDADES_NO_AUTORIZADAS','Los medicamentos y cantidades deben estar cubiertos por la fórmula del paciente.');
+            const {rows: stock}=await c.query(`SELECT m.id,m.precio,m.stock::int AS libre
+              FROM medicamentos m WHERE m.id=ANY($1::int[]) AND m.estado='DISPONIBLE'
+              AND m.precio IS NOT NULL ORDER BY m.id FOR SHARE`,[items.map(item=>item.medicamentoId)]);
             const disponibles=new Map(stock.map(row=>[row.id,row]));
             for(const item of items){
                 if((disponibles.get(item.medicamentoId)?.libre??0)<item.cantidad)
-                    throw fallo(409,'STOCK_PROPIO_INSUFICIENTE','Un medicamento no tiene existencias suficientes en tu farmacia.');
+                    throw fallo(409,'STOCK_CATALOGO_INSUFICIENTE','Un medicamento no tiene existencias suficientes en el catálogo.');
             }
             await c.query('DELETE FROM detalle_solicitud WHERE solicitud_id=$1',[id]);
             for(const {medicamentoId,cantidad} of items){
@@ -209,9 +245,19 @@ function createRepository(db = require('../config/database'), notificationsEnabl
                 await c.query(`INSERT INTO detalle_solicitud(solicitud_id,medicamento_id,cantidad,precio,subtotal)
                     VALUES($1,$2,$3,$4::numeric,$4::numeric*$3::int)`,[id,medicamentoId,cantidad,precio]);
             }
+            const cantidades=Object.fromEntries(items.map(item=>[item.medicamentoId,item.cantidad]));
+            const accepted=await c.query(`UPDATE dispensaciones_etapas SET estado='ASIGNADA',autorizadas=$2::jsonb,
+                saldo=$2::jsonb,plan=$3::jsonb,etapa_indice=0,saldo_etapa=$2::jsonb,preparadas='{}'::jsonb
+                WHERE solicitud_id=$1 AND farmacia_id=$4 AND estado IN ('DOCUMENTADA','AUTORIZADA')
+                  AND autorizacion_actor_id IS NOT NULL AND autorizacion_pdf IS NOT NULL AND vence_at>clock_timestamp()
+                RETURNING solicitud_id`,[id,JSON.stringify(cantidades),JSON.stringify([cantidades]),farmaciaId]);
+            if(accepted.rows.length!==1)throw fallo(409,'AUTORIZACION_NO_VIGENTE','La autorización cambió o venció antes de aceptarse.');
+            await c.query(`INSERT INTO dispensacion_eventos(solicitud_id,clave,actor_id,accion,entrada,resultado)
+                VALUES($1,$2,$3,'ACEPTAR_AUTORIZACION',$4::jsonb,$5::jsonb)`,[
+                id,randomUUID(),farmaciaId,JSON.stringify({items}),JSON.stringify({estado:'ASIGNADA'})]);
             await c.query('UPDATE solicitudes SET updated_at=now() WHERE id=$1',[id]);
             await c.query('UPDATE farmacia_asignaciones SET version=version+1 WHERE solicitud_id=$1',[id]);
-            return {solicitudId:id};
+            return {solicitudId:id,estado:'ASIGNADA'};
         });},
         avanzar(farmaciaId,id,input){return scoped(farmaciaId,true,async c=>{
             const p=await pedido(c,farmaciaId,id,true);

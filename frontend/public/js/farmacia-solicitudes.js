@@ -88,6 +88,7 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
             if (formula.permite_descarga) addButton(authorization ? 'Descargar autorización' : 'Descargar fórmula médica', true);
             group.append(feedback);
             container.append(group);
+            if (authorization) return group;
         }
     }
     get('farmaciaFormulaCerrar').addEventListener('click', () => formulaViewer.close());
@@ -236,7 +237,7 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
             button.hasAttribute('data-formula-disabled') || button.hasAttribute('data-formula-loading');
         get('farmaciaSolicitudConfirmar').disabled = writing;
         get('farmaciaSolicitudCancelar').disabled = writing;
-        for (const button of content.querySelectorAll('button')) button.disabled = busy || stale || writing || button.hasAttribute('data-awaiting-authorization');
+        for (const button of content.querySelectorAll('button')) button.disabled = busy || stale || writing || button.hasAttribute('data-awaiting-authorization') || button.hasAttribute('data-stock-unavailable');
     }
     function appendOperation(container, order) {
         if(order.solo_formula||order.estado_dispensacion)return;
@@ -270,63 +271,117 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
             container.append(button);
         } else if (order.estado === 'ENTREGADA') container.append(node('p', 'Solicitud entregada. Sin transiciones disponibles.'));
     }
-    function appendFormulaItems(container, order) {
-        if ((!order.solo_formula && order.estado_dispensacion !== 'DOCUMENTADA') ||
-            !['PENDIENTE','APROBADA'].includes(order.estado) ||
-            ![null, 'DOCUMENTADA'].includes(order.estado_dispensacion) || !order.formulas.length) return;
-        const authorized = order.estado_dispensacion === 'DOCUMENTADA' && order.autorizacion_nombre && !order.autorizacion_vencida;
+    function appendFormulaItems(container, order, authorizationCard) {
+        const selectionClosed = ['ASIGNADA','PREPARADA','EN_REPARTO','PARCIAL','ENTREGADA','CANCELADA'].includes(order.estado_dispensacion);
+        if (!['PENDIENTE','APROBADA'].includes(order.estado) ||
+            selectionClosed || (!order.solo_formula && order.estado_dispensacion !== 'DOCUMENTADA')) return;
+        const authorizationAccepted = order.estado_dispensacion === 'AUTORIZADA';
+        const authorized = ['DOCUMENTADA','AUTORIZADA'].includes(order.estado_dispensacion) && order.autorizacion_nombre && !order.autorizacion_vencida;
         const editor = node('form', '');
-        const lookup = node('input', ''); lookup.type = 'search'; lookup.maxLength = 150; lookup.setAttribute('aria-label', 'Buscar en existencias propias');
+        const lookup = node('input', ''); lookup.type = 'search'; lookup.maxLength = 150; lookup.setAttribute('aria-label', 'Buscar en el catálogo de medicamentos');
         const find = node('button', 'Buscar'); find.type = 'submit';
         const results = node('div', '');
         const list = node('ul', '');
         const feedback = node('p', ''); feedback.setAttribute('role', 'status');
-        const save = node('button', 'Guardar medicamentos'); save.type = 'button';
-        save.toggleAttribute('data-awaiting-authorization', !authorized);
-        save.disabled = !authorized;
+        const accept = node('button', 'Aceptar autorización'); accept.type = 'button';
+        const save = node('button', 'Guardar medicamentos y preparar'); save.type = 'button';
         const verified=node('input',''); verified.type='checkbox';
         const verification=node('label',' Confirmo que el PDF corresponde al paciente y a esta solicitud.');
         verification.prepend(verified);
         const chosen = itemDrafts.get(order.id) ||
             new Map(order.detalles.map(item => [item.medicamento.id, {nombre:item.medicamento.nombre,cantidad:item.cantidad}]));
         const keepDraft = () => itemDrafts.set(order.id, chosen);
+        function updateActions() {
+            accept.disabled = !authorized || authorizationAccepted || !verified.checked || writing || stale;
+            save.disabled = !authorized || !authorizationAccepted || chosen.size === 0 || writing || stale;
+        }
         function render() {
             list.replaceChildren();
             for (const [id, item] of chosen) {
                 const line = node('li', '');
                 const label = node('label', item.nombre + ' ');
-                const quantity = node('input', ''); quantity.type = 'number'; quantity.min = '1'; quantity.max = '99'; quantity.value = item.cantidad;
+                const quantity = node('input', ''); quantity.type = 'number'; quantity.min = '1'; quantity.max = String(Math.min(99,item.stockDisponible ?? 99)); quantity.value = item.cantidad;
                 quantity.addEventListener('input', () => { item.cantidad = quantity.valueAsNumber; keepDraft(); });
                 label.append(quantity);
                 const remove = node('button', 'Quitar'); remove.type = 'button';
                 remove.addEventListener('click', () => { chosen.delete(id); keepDraft(); render(); });
                 line.append(label, remove); list.append(line);
             }
+            updateActions();
         }
-        editor.addEventListener('submit', async event => {
-            event.preventDefault(); find.disabled = true; feedback.textContent = '';
+        verified.addEventListener('change', updateActions);
+        let lookupSequence = 0, lookupTimer;
+        const normalize = value => String(value ?? '').toLocaleLowerCase('es').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const addResults = (medicamentos, stockById) => {
+            results.replaceChildren();
+            if (!medicamentos.length) results.append(node('p', 'No hay coincidencias en el catálogo de medicamentos.'));
+            for (const med of medicamentos) {
+                const stockDisponible = stockById.get(med.id) || 0;
+                const add = node('button', stockDisponible ? `${med.nombre} · ${stockDisponible} disponibles` : `${med.nombre} · Sin existencias propias`); add.type = 'button';
+                add.disabled = stockDisponible < 1;
+                add.toggleAttribute('data-stock-unavailable', stockDisponible < 1);
+                add.addEventListener('click', () => {
+                    if (!stockDisponible) return;
+                    if (chosen.has(med.id)) chosen.get(med.id).stockDisponible = stockDisponible;
+                    else chosen.set(med.id, {nombre:med.nombre,cantidad:1,stockDisponible});
+                    keepDraft();
+                    render();
+                });
+                results.append(add);
+            }
+        };
+        async function searchInventory() {
+            const sequence = ++lookupSequence;
+            const term = lookup.value.trim();
+            results.replaceChildren(); feedback.textContent = '';
+            if (!term) { find.disabled = false; return; }
+            find.disabled = true;
+            let matches=[];
             try {
-                const query = new URLSearchParams({buscar:lookup.value,disponibilidad:'disponibles',tamano:'50'});
-                const {medicamentos} = await request('/api/farmacia/existencias?' + query);
-                results.replaceChildren();
-                if (!medicamentos.length) results.append(node('p', 'Sin existencias que coincidan con la búsqueda.'));
-                for (const med of medicamentos) {
-                    const add = node('button', `${med.nombre} · ${med.stock} disponibles`); add.type = 'button';
-                    add.addEventListener('click', () => {
-                        if (!chosen.has(med.id)) chosen.set(med.id, {nombre:med.nombre,cantidad:1});
-                        keepDraft();
-                        render();
-                    });
-                    results.append(add);
+                const catalogQuery = new URLSearchParams({buscar:term,tamano:'50'});
+                let catalog = await request('/api/farmacia/medicamentos?' + catalogQuery);
+                const matchesTerm = med => normalize([med.nombre,med.nombre_generico,med.principio_activo,med.presentacion,med.codigo_fuente].join(' ')).includes(normalize(term));
+                matches = (catalog.medicamentos || []).filter(matchesTerm);
+                // The catalog's SQL search can distinguish accents; scan its existing pages only on a miss.
+                if (!matches.length && normalize(term).length >= 3) {
+                    const first = await request('/api/farmacia/medicamentos?tamano=50');
+                    const pages = Math.max(1,first.paginacion?.paginas || 1);
+                    catalog = { medicamentos: [...(first.medicamentos || [])] };
+                    for (let page = 2; page <= pages; page += 1) {
+                        if (sequence !== lookupSequence) return;
+                        const pageQuery = new URLSearchParams({tamano:'50',pagina:String(page)});
+                        const next = await request('/api/farmacia/medicamentos?' + pageQuery);
+                        catalog.medicamentos.push(...(next.medicamentos || []));
+                    }
+                    matches = catalog.medicamentos.filter(matchesTerm);
                 }
+            } catch(error) { if (sequence === lookupSequence) { feedback.textContent = error.message; find.disabled=false; } return; }
+            if (!matches.length) { if (sequence === lookupSequence) { addResults([],new Map()); find.disabled=false; } return; }
+            if (sequence === lookupSequence) {
+                addResults(matches,new Map(matches.map(med=>[Number(med.id),Number(med.stock)||0])));
+                find.disabled=false;
+            }
+        }
+        editor.addEventListener('submit', event => { event.preventDefault(); clearTimeout(lookupTimer); void searchInventory(); });
+        lookup.addEventListener('input', () => { clearTimeout(lookupTimer); lookupTimer = setTimeout(() => void searchInventory(), 180); });
+        accept.addEventListener('click', async () => {
+            if (!authorized || authorizationAccepted || !verified.checked || writing || stale) return;
+            writing = true; controls();
+            try {
+                await request(`/api/farmacia/pedidos/${order.id}/estado`, {
+                    method:'PATCH',body:JSON.stringify({items:[],version:order.version,autorizacionConfirmada:true})
+                });
+                await openDetail(order.id);
+                await load();
+                say('Autorización aceptada. Selecciona los medicamentos para preparar el pedido.');
             } catch(error) { feedback.textContent = error.message; }
-            finally { find.disabled = false; }
+            finally { writing = false; controls(); }
         });
         save.addEventListener('click', async () => {
-            if (!authorized || writing || stale) return;
-            if(!verified.checked){feedback.textContent='Comprueba primero que la autorización corresponda a la solicitud.';return;}
-            const items = [...chosen].map(([medicamentoId,{cantidad}]) => ({medicamentoId,cantidad}));
-            if (!items.length || items.length > 50 || items.some(({cantidad})=>!Number.isInteger(cantidad)||cantidad<1||cantidad>99)) {
+            if (!authorized || !authorizationAccepted || writing || stale) return;
+            const selected = [...chosen];
+            const items = selected.map(([medicamentoId,{cantidad}]) => ({medicamentoId,cantidad}));
+            if (!items.length || items.length > 50 || selected.some(([,item])=>!Number.isInteger(item.cantidad)||item.cantidad<1||item.cantidad>Math.min(99,item.stockDisponible??99))) {
                 feedback.textContent = 'Selecciona de 1 a 50 medicamentos y cantidades entre 1 y 99.'; return;
             }
             writing = true; controls();
@@ -337,15 +392,19 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
                 itemDrafts.delete(order.id);
                 await openDetail(order.id);
                 await load();
-                say('Medicamentos guardados en la solicitud.');
+                say('Medicamentos guardados. Pedido listo para preparación.');
             } catch(error) { feedback.textContent = error.message; }
             finally { writing = false; controls(); }
         });
         render();
         editor.append(node('h4','Medicamentos según la fórmula'),lookup,find,results,list);
-        if (authorized) editor.append(verification);
-        else editor.append(node('p', 'Puedes seleccionar medicamentos y cantidades. Para guardarlos se requiere la autorización IPS vigente.'));
-        editor.append(save,feedback);
+        if (authorizationCard) {
+            const actions=authorizationCard.matches('.farmacia-formula-actions')?authorizationCard:authorizationCard.querySelector('.farmacia-formula-actions');
+            if (!authorizationAccepted) actions?.append(verification,accept);
+            else actions?.append(node('p','Autorización aceptada por Farmacia.'));
+        } else editor.append(node('p', 'Puedes consultar el catálogo y seleccionar medicamentos disponibles; se requiere autorización IPS vigente para continuar.'));
+        editor.append(save);
+        editor.append(feedback);
         container.append(editor);
     }
     function appendDispatch(container, order) {
@@ -356,7 +415,7 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
             return;
         }
         if(state==='DOCUMENTADA'){
-            if(order.detalles.length)container.append(node('p','Medicamentos guardados. Pendiente de validación clínica por la IPS.'));
+            if(order.detalles.length)container.append(node('p','Autorización IPS recibida. Selecciona los medicamentos y acepta para habilitar la preparación.'));
             return;
         }
         if(state==='EN_REPARTO'){
@@ -369,14 +428,18 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
         if(!prepare&&(state!=='PREPARADA'||(!order.autorizacion_nombre&&order.tipo_entrega!=='DOMICILIO')))return;
         const form=node('form','');
         const feedback=node('p',''); feedback.setAttribute('role','status');
-        const submit=node('button',prepare?'Preparar pedido':'Asignar domiciliario y enviar'); submit.type='submit';
-        const courier=node('input',''); courier.type='number'; courier.min='1'; courier.max='2147483647'; courier.required=true;
+        const submit=node('button',prepare?'Preparar pedido':'Enviar al domiciliario'); submit.type='submit';
+        const courier=node('select',''); courier.required=true;
         const address=node('input',''); address.maxLength=255; address.value=order.direccion||''; address.required=true;
         if(!prepare){
-            const who=node('label','ID del domiciliario habilitado '); who.append(courier);
+            courier.append(new Option('Consultando domiciliarios activos…',''));
+            courier.disabled=true;
+            const who=node('label','Domiciliario activo vinculado '); who.append(courier);
             const where=node('label','Dirección confirmada con el paciente '); where.append(address);
             form.append(who);
             if(order.autorizacion_nombre)form.append(where);
+            submit.disabled=true;
+            submit.setAttribute('data-awaiting-authorization','');
         }
         let attempt;
         form.addEventListener('submit',async event=>{
@@ -384,7 +447,7 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
             if(writing||stale)return;
             const action=prepare?'PREPARAR':'ASIGNAR_VISITA';
             const body=JSON.stringify(prepare?{cantidades:order.saldo_etapa}:{
-                domiciliario_id:courier.valueAsNumber,
+                domiciliario_id:Number(courier.value),
                 ...(order.autorizacion_nombre&&{direccion:address.value.trim()})
             });
             if(attempt?.body!==body)attempt={body,key:crypto.randomUUID()};
@@ -400,6 +463,23 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
         });
         form.append(submit,feedback);
         container.append(form);
+        if(!prepare){
+            request('/api/dispensacion/farmacia/domiciliarios').then(({datos})=>{
+                if(!form.isConnected)return;
+                const rows=datos.vinculados||[];
+                courier.replaceChildren(new Option(rows.length?'Selecciona un domiciliario':'No hay domiciliarios activos vinculados',''),
+                    ...rows.map(item=>new Option(`${item.nombre||'Domiciliario'} · #${item.id}`,String(item.id))));
+                courier.disabled=!rows.length;
+                if(rows.length)submit.removeAttribute('data-awaiting-authorization');
+                else feedback.textContent='Vincula un domiciliario activo para asignar este pedido.';
+                controls();
+            }).catch(error=>{
+                if(!form.isConnected)return;
+                courier.replaceChildren(new Option('No se pudieron consultar domiciliarios',''));
+                courier.disabled=true;
+                feedback.textContent=error.message;
+            });
+        }
     }
     const detailVersion = pedido => JSON.stringify([
         pedido.version,pedido.estado,pedido.estado_dispensacion,pedido.autorizacion_nombre
@@ -442,8 +522,8 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
             table.append(body); const wrap = node('div', '', 'farmacia-table'); wrap.append(table); content.append(wrap);
             appendOperation(content, pedido);
             appendFormulas(content, pedido);
-            if(pedido.solo_formula||pedido.autorizacion_nombre)appendFormulas(content,pedido,true,true);
-            appendFormulaItems(content, pedido);
+            const authorizationCard=(pedido.solo_formula||pedido.autorizacion_nombre)?appendFormulas(content,pedido,true,true):null;
+            appendFormulaItems(content, pedido, authorizationCard);
             appendDispatch(content,pedido);
             if(pedido.estado_dispensacion||pedido.version)void appendComprobantes(content,pedido.id);
             if(pedido.historial){content.append(node('h3','Historial de cambios'));for(const event of pedido.historial)content.append(node('p',`${date(event.created_at)} · ${event.responsable} · ${event.estado_anterior} → ${event.estado}${event.observaciones?' · '+event.observaciones:''}`));if(!pedido.historial.length)content.append(node('p','Sin cambios registrados por Farmacia.'));}

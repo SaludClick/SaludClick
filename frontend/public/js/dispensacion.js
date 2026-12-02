@@ -25,12 +25,42 @@ function initializeHabilitacion(role) {
     document.getElementById("habilitarDispensacionTitulo").textContent =
         admin ? "Habilitar responsable de farmacia" : "Habilitar domiciliario";
     document.getElementById("habilitarDispensacionEtiqueta").textContent =
-        admin ? "ID de la cuenta de farmacia" : "ID de la cuenta del domiciliario";
+        admin ? "ID de la cuenta de farmacia" : "Domiciliario registrado y activo";
     form.hidden = false;
+    const button = form.querySelector("button");
+    let disponibles = [];
+    let selection = form.elements.usuario;
+    if (!admin) {
+        const select = document.createElement("select");
+        select.name = "usuario";
+        select.required = true;
+        select.disabled = true;
+        selection.replaceWith(select);
+        selection = select;
+    }
+    async function cargarDisponibles() {
+        if (admin) return;
+        button.disabled = true;
+        notice.textContent = "Consultando domiciliarios disponibles…";
+        try {
+            const { datos } = await apiFetch("/api/dispensacion/farmacia/domiciliarios");
+            disponibles = datos.disponibles || [];
+            selection.replaceChildren(new Option(disponibles.length ? "Selecciona un domiciliario" : "No hay domiciliarios disponibles", ""),
+                ...disponibles.map(item => new Option(`${item.nombre || "Domiciliario"} · #${item.id}`, String(item.id))));
+            selection.disabled = !disponibles.length;
+            notice.textContent = disponibles.length ? "" : "No hay cuentas activas disponibles para vincular en esta farmacia.";
+        } catch (error) {
+            disponibles = [];
+            selection.replaceChildren(new Option("No se pudieron consultar domiciliarios", ""));
+            selection.disabled = true;
+            notice.textContent = error.message;
+        } finally { button.disabled = !admin && !disponibles.length; }
+    }
+    void cargarDisponibles();
     form.addEventListener("submit", async event => {
         event.preventDefault();
-        const usuario = form.elements.usuario.valueAsNumber;
-        const button = form.querySelector("button");
+        const usuario = admin ? selection.valueAsNumber : Number(selection.value);
+        if (!Number.isSafeInteger(usuario) || usuario < 1) return;
         button.disabled = true;
         notice.textContent = "Guardando habilitación…";
         try {
@@ -40,10 +70,11 @@ function initializeHabilitacion(role) {
             });
             notice.textContent = `Cuenta #${usuario} habilitada.`;
             form.reset();
+            await cargarDisponibles();
         } catch (error) {
             notice.textContent = error.message;
         } finally {
-            button.disabled = false;
+            button.disabled = !admin && !disponibles.length;
         }
     });
 }

@@ -35,6 +35,7 @@ function createRouter({
         svc.habilitarIps(req.usuario, text(req.params.ips, "IPS", 80), id(req.params.usuario), req.body)));
     router.put("/farmacia/personal/:usuario", handle((req, svc) =>
         svc.habilitarFarmacia(req.usuario, id(req.params.usuario), req.body)));
+    router.get("/farmacia/domiciliarios", handle((req, svc) => svc.domiciliariosFarmacia(req.usuario)));
     router.get("/mis-visitas", handle((req, svc) => svc.misVisitas(req.usuario, req.query.resumen === "1")));
     router.get("/autorizaciones", handle((req, svc) => svc.autorizacionesIps(req.usuario,req.query)));
     const responderEtapa = async (req, operation) => {
@@ -48,6 +49,8 @@ function createRouter({
         svc.emitirAutorizacion(req.usuario,req.get("Idempotency-Key"),req.body))));
     router.get("/comprobantes",handle((req,svc)=>svc.comprobantesIps(req.usuario,req.query)));
     router.get("/entregas",handle((req,svc)=>svc.historialEntregas(req.usuario,req.query)));
+    router.post("/evidencias-sin-pedido",handle((req,svc)=>svc.enviarEvidenciaSinPedido(req.usuario,req.get("Idempotency-Key"),req.body)));
+    router.get("/evidencias-sin-pedido",handle((req,svc)=>svc.evidenciasSinPedido(req.usuario,req.query)));
     router.post("/solicitudes/:id/adjuntos", handle((req, svc) =>
         svc.adjuntarVisita(req.usuario, id(req.params.id), req.body)));
     router.get("/solicitudes/:id/adjuntos", handle((req, svc) => req.query.tipo==="comprobante"
@@ -60,6 +63,14 @@ function createRouter({
             res.type(file.tipo_mime || "application/pdf").set("X-Content-Type-Options","nosniff")
                 .set("Content-Security-Policy","default-src 'none'; sandbox").send(Buffer.from(file.contenido));
         });
+    const descargarEvidenciaSinPedido=handle((req,svc)=>svc.descargarEvidenciaSinPedido(req.usuario,req.params.id),
+        (res,file)=>{
+            res.attachment(file.nombre);
+            if(res.req.query.descarga!=="1")res.set("Content-Disposition",res.get("Content-Disposition").replace(/^attachment/,"inline"));
+            res.type(file.tipo_mime).set("X-Content-Type-Options","nosniff")
+                .set("Content-Security-Policy","default-src 'none'; sandbox").send(Buffer.from(file.contenido));
+        });
+    router.get("/evidencias-sin-pedido/:id",descargarEvidenciaSinPedido);
     const descargarAdjunto=handle((req, svc) => svc.adjuntosPaciente(req.usuario, id(req.params.id), req.params.archivo),
         (res, contenido) => res.attachment("documento-visita.pdf").type("application/octet-stream").send(contenido));
     router.get("/solicitudes/:id/adjuntos/:archivo",(req,res,next)=>

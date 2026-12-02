@@ -1,6 +1,7 @@
 require('./support/isolate-database.cjs');
 const {test,before,after}=require('node:test');const assert=require('node:assert/strict');const jwt=require('jsonwebtoken');const http=require('node:http');const fs=require('node:fs');const path=require('node:path');
 const {Server}=require('socket.io');const ExcelJS=require('exceljs');
+const {PDFDocument}=require('pdf-lib');const {abrirEdge}=require('./support/afiliados-edge.cjs');
 let fixture,db,origin,server,io,app,privateTestFile;
 const trace=[];
 const old={secret:process.env.JWT_SECRET,operation:process.env.FARMACIA_OPERACION_ENABLED,notifications:process.env.FARMACIA_NOTIFICACIONES_ENABLED,stock:process.env.FARMACIA_INVENTARIO_PROPIO_ENABLED};
@@ -202,7 +203,7 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
     const previousCatalog=process.env.FARMACIA_CATALOGO_ENABLED;
     process.env.FARMACIA_OPERACION_ENABLED='false';
     process.env.FARMACIA_CATALOGO_ENABLED='true';
-    let browser;
+    let browser,formulaPath;
     try {
         const permissions=await request('/admin/farmacias/3/catalogo-autorizaciones',{id:1,role:1,method:'PUT',body:{puedeCrear:true,medicamentos:[]}});
         assert.equal(permissions.status,200);
@@ -851,5 +852,203 @@ test('HTTP: revocar vínculo retira datos del paciente del historial de notifica
         assert.equal((await request('/farmacia/existencias')).status,403);
     }finally{
         env.forEach((key,index)=>{if(previous[index]===undefined)delete process.env[key];else process.env[key]=previous[index];});
+    }
+});
+
+test('E2E Farmacia: acepta autorización sin medicamentos, asigna entrega real y registra evidencia en PostgreSQL aislado', {timeout:90000}, async()=>{
+    const env=['FARMACIA_OPERACION_ENABLED','FARMACIA_SOLICITUDES_ENABLED','DISPENSACION_ETAPAS_ENABLED','PRIVATE_UPLOADS_DIR'];
+    const previous=env.map(key=>process.env[key]);
+    const uploadDir=await fs.promises.mkdtemp(path.join(require('node:os').tmpdir(),'saludclick-e2e-farmacia-'));
+    let browser;
+    process.env.FARMACIA_OPERACION_ENABLED='true';
+    process.env.FARMACIA_SOLICITUDES_ENABLED='true';
+    process.env.DISPENSACION_ETAPAS_ENABLED='true';
+    process.env.PRIVATE_UPLOADS_DIR=uploadDir;
+    try {
+        await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261124010000_stock_dispensacion/migration.sql'),'utf8'));
+        await db.query("INSERT INTO roles(id,nombre) VALUES(5,'DOMICILIARIO') ON CONFLICT(id) DO NOTHING");
+        await db.query(`INSERT INTO usuarios(id,nombre,apellido,correo,password,rol_id,estado)
+            VALUES(7,'Clinica','Prueba','clinica-e2e@test','hash',4,'ACTIVO'),(8,'Repartidor','Prueba','repartidor-e2e@test','hash',5,'ACTIVO')`);
+        await db.query("INSERT INTO ips_eps(ips_id,eps_id,activa) VALUES('ips-a','A',true)");
+        await db.query("INSERT INTO ips_accesos(usuario_id,ips_id,activo,responsable,clinico) VALUES(7,'ips-a',true,false,true)");
+        await db.query(`INSERT INTO farmacia_personal_dispensacion(usuario_id,farmacia_id,perfil,activo)
+            VALUES(3,3,'RESPONSABLE',true),(8,3,'DOMICILIARIO',true)`);
+        await db.query("UPDATE medicamentos SET nombre='Acetaminofén',estado='DISPONIBLE',stock=10 WHERE id=1");
+        await db.query("SELECT setval(pg_get_serial_sequence('solicitudes','id'),(SELECT max(id) FROM solicitudes))");
+        const ipsSv=(await db.query('SELECT session_version FROM usuarios WHERE id=7')).rows[0].session_version;
+        const ipsToken=jwt.sign({id:7,rol:4,sv:ipsSv},'farmacia-integral-isolated',{expiresIn:'1h'});
+
+        const pdfDoc=await PDFDocument.create();pdfDoc.addPage();
+        const pdf=Buffer.from(await pdfDoc.save());
+        const pdfName=require('node:crypto').randomUUID()+'.pdf';
+        formulaPath=path.join(require('../src/config/formulas-privadas'),pdfName);
+        await fs.promises.writeFile(formulaPath,pdf);
+        const issued=await request('/dispensacion/autorizaciones',{id:7,role:4,auth:ipsToken,method:'POST',body:{
+            paciente_id:2,nombre:'autorizacion-e2e.pdf',contenido:pdf.toString('base64'),
+            vence_at:new Date(Date.now()+3600000).toISOString()
+        },headers:{'Idempotency-Key':require('node:crypto').randomUUID()}});
+        assert.equal(issued.status,200,JSON.stringify(issued.data));
+        const solicitudId=issued.data.datos.solicitud_id;
+        assert.ok(solicitudId>4,JSON.stringify(issued.data));
+        await db.query("UPDATE solicitudes SET tipo_entrega='DOMICILIO',direccion='Dirección ficticia 123' WHERE id=$1",[solicitudId]);
+        await db.query(`INSERT INTO detalle_solicitud(solicitud_id,medicamento_id,cantidad,precio,subtotal)
+            VALUES($1,1,3,10,30)`,[solicitudId]);
+        const formula=await db.query(`INSERT INTO formulas_medicas(usuario_id,nombre_archivo,nombre_original,tipo_mime,ruta_archivo,tamano,estado)
+            VALUES(2,$1,$1,'application/pdf',$1,$2,'APROBADA') RETURNING id`,[pdfName,pdf.length]);
+        await db.query(`INSERT INTO farmacia_formulas_autorizadas(solicitud_id,formula_id,autorizado_por,activa,permite_descarga)
+            VALUES($1,$2,2,true,true)`,[solicitudId,formula.rows[0].id]);
+        const linked=(await db.query('SELECT solicitud_id,ips_id,farmacia_id,estado,autorizacion_actor_id FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0];
+        assert.deepEqual(linked,{solicitud_id:solicitudId,ips_id:'ips-a',farmacia_id:3,estado:'DOCUMENTADA',autorizacion_actor_id:7});
+
+        const userTokens={};
+        for(const [id,role] of [[3,3],[7,4],[8,5]]){
+            const row=(await db.query('SELECT session_version FROM usuarios WHERE id=$1',[id])).rows[0];
+            userTokens[role]=jwt.sign({id,rol:role,sv:row.session_version},'farmacia-integral-isolated',{expiresIn:'1h'});
+        }
+        browser=await abrirEdge();
+        const {send,evaluate,until}=browser;
+        await send('Network.setBlockedURLs',{urls:['https://*']});
+        await send('Page.addScriptToEvaluateOnNewDocument',{source:`const role=location.pathname==='/pages/domiciliario.html'?5:3;sessionStorage.setItem('saludclick_token',${JSON.stringify(userTokens)}[role]);sessionStorage.setItem('saludclick_user',JSON.stringify({id:role===5?8:3,rol:role,nombre:'Prueba'}));`});
+        const open=route=>send('Page.navigate',{url:origin+route});
+        const click=label=>evaluate(`(()=>{const b=[...document.querySelectorAll('button')].find(x=>x.textContent.trim()===${JSON.stringify(label)});if(!b)throw Error('Falta botón: '+${JSON.stringify(label)});if(b.disabled)throw Error('Botón deshabilitado: '+${JSON.stringify(label)});b.click()})()`);
+
+        await open('/pages/farmacia-solicitudes.html');
+        await until(()=>evaluate(`document.querySelectorAll('.farmacia-order').length===1 && document.querySelector('.farmacia-order').textContent.includes('Solicitud #${solicitudId}')`));
+        await evaluate("document.querySelector('.farmacia-order [data-detail]').click()");
+        try { await until(()=>evaluate("document.querySelector('#farmaciaSolicitudDetalle')?.open===true && document.querySelector('#farmaciaSolicitudDetalleContent').textContent.includes('autorizacion-e2e.pdf')")); }
+        catch(error) { throw new Error(`${error.message}; browser=${JSON.stringify(browser.errores)}; http=${JSON.stringify(trace.slice(-15))}`); }
+        assert.equal(await evaluate("document.querySelector('#farmaciaSolicitudDetalleContent').textContent.includes('Aceptar autorización')"),true);
+        await evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].find(b=>b.textContent==='Quitar')?.click()");
+        await evaluate("document.querySelector('#farmaciaSolicitudDetalleContent input[type=checkbox]').click()");
+        assert.equal(await evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].find(b=>b.textContent==='Aceptar autorización').disabled"),false);
+        await click('Aceptar autorización');
+        await until(async()=> (await db.query('SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0]?.estado==='AUTORIZADA');
+        assert.equal((await db.query('SELECT count(*)::int AS n FROM detalle_solicitud WHERE solicitud_id=$1',[solicitudId])).rows[0].n,1);
+
+        await until(()=>evaluate("!!document.querySelector('#farmaciaSolicitudDetalleContent input[type=search]')"));
+        await evaluate("(()=>{const i=document.querySelector('#farmaciaSolicitudDetalleContent input[type=search]');i.value='aceta';i.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await until(()=>evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].some(b=>b.textContent.includes('Acetaminofén · 10 disponibles'))"));
+        await click('Acetaminofén · 10 disponibles');
+        await evaluate("(()=>{const q=document.querySelector('#farmaciaSolicitudDetalleContent input[type=number]');q.value='2';q.dispatchEvent(new Event('input',{bubbles:true}))})()");
+        await evaluate("(()=>{window.__apiFailures=[];const original=window.fetch;window.fetch=async(...args)=>{const response=await original(...args);if(!response.ok)window.__apiFailures.push({url:String(args[0]),status:response.status,body:await response.clone().text()});return response}})()");
+        await click('Guardar medicamentos y preparar');
+        try {
+            await until(async()=> (await db.query('SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0]?.estado==='ASIGNADA');
+        } catch(error) {
+            throw new Error(`${error.message}; etapa=${JSON.stringify((await db.query('SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0])}; failures=${JSON.stringify(await evaluate('window.__apiFailures'))}; http=${JSON.stringify(trace.slice(-12))}`);
+        }
+        await until(()=>evaluate("[...document.querySelectorAll('#farmaciaSolicitudDetalleContent button')].some(b=>b.textContent==='Preparar pedido'&&!b.disabled)"));
+        await click('Preparar pedido');
+        await until(async()=> (await db.query('SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0]?.estado==='PREPARADA');
+        assert.equal((await db.query('SELECT stock FROM medicamentos WHERE id=1')).rows[0].stock,8);
+        await until(()=>evaluate("!!document.querySelector('#farmaciaSolicitudDetalleContent select option[value=\"8\"]')"));
+        await evaluate("(()=>{const s=document.querySelector('#farmaciaSolicitudDetalleContent select');s.value='8';s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+        await click('Enviar al domiciliario');
+        await until(async()=> (await db.query('SELECT estado,domiciliario_id FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0]?.estado==='EN_REPARTO');
+        assert.equal((await db.query('SELECT domiciliario_id FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0].domiciliario_id,8);
+
+        await open('/pages/domiciliario.html');
+        await until(()=>evaluate("document.querySelector('#visitasAsignadas').textContent.includes('Acetaminofén × 2')"));
+        assert.match(await evaluate("document.querySelector('#visitasAsignadas').textContent"),/Ana Uno/);
+        assert.match(await evaluate("document.querySelector('#visitasAsignadas').textContent"),/Dirección ficticia 123/);
+        await click('Aceptar pedido e iniciar entrega');
+        await until(()=>evaluate("document.querySelector('#evidenciaAsignada select')?.options.length===2"));
+        const encodedPdf=pdf.toString('base64');
+        await evaluate(`(()=>{const f=document.querySelector('#evidenciaAsignada');f.elements.entrega.value=f.elements.entrega.options[1].value;f.elements.entrega.dispatchEvent(new Event('change',{bubbles:true}));const r=document.querySelector('#visitasEnCamino select[data-visita]');r.value='ENTREGADA';r.dispatchEvent(new Event('change',{bubbles:true}));const d=new DataTransfer();d.items.add(new File([Uint8Array.from(atob(${JSON.stringify(encodedPdf)}),c=>c.charCodeAt(0))],'evidencia-e2e.pdf',{type:'application/pdf'}));f.elements.evidencia.files=d.files;f.elements.evidencia.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        assert.equal(await evaluate("document.querySelector('#evidenciaAsignada button[type=submit]').disabled"),false);
+        await evaluate("document.querySelector('#evidenciaAsignada').requestSubmit()");
+        await until(async()=> (await db.query('SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0]?.estado==='ENTREGADA');
+        const finalStock=(await db.query('SELECT stock FROM medicamentos WHERE id=1')).rows[0].stock;
+        assert.equal(finalStock,8);
+        const proof=(await db.query('SELECT id,nombre,contenido FROM dispensacion_adjuntos WHERE solicitud_id=$1',[solicitudId])).rows[0];
+        assert.equal(proof.nombre,'evidencia-e2e.pdf');
+        assert.deepEqual(Buffer.from(proof.contenido),pdf);
+
+        await open('/pages/farmacia-solicitudes.html');
+        await until(()=>evaluate(`document.querySelector('#historialEntregas details[data-entrega]')?.textContent.includes('evidencia-e2e.pdf')`));
+        const history=await evaluate("document.querySelector('#historialEntregas details[data-entrega]').textContent");
+        assert.match(history,/Ana Uno/);assert.match(history,/100/);assert.match(history,/Acetaminofén × 2/);assert.match(history,/Repartidor/i);
+        await evaluate("(()=>{const b=[...document.querySelectorAll('#historialEntregas [data-entrega] .delivery-documents button')].find(x=>x.textContent==='Descargar PDF');if(!b)throw Error('No está la descarga de evidencia');b.click()})()");
+        try { await until(async()=>trace.some(row=>row.url.includes(`/solicitudes/${solicitudId}/adjuntos/${proof.id}`)&&row.status===200)); }
+        catch(error) { throw new Error(`${error.message}; proof=${proof.id}; http=${JSON.stringify(trace.slice(-12))}`); }
+    } finally {
+        await browser?.cerrar();
+        if(formulaPath)await fs.promises.rm(formulaPath,{force:true});
+        await fs.promises.rm(uploadDir,{recursive:true,force:true});
+        env.forEach((key,index)=>{if(previous[index]===undefined)delete process.env[key];else process.env[key]=previous[index];});
+    }
+});
+
+test('E2E Domiciliario: evidencia sin pedido se recibe en Farmacia e IPS y permite descarga', {timeout:90000}, async()=>{
+    const previous=process.env.DISPENSACION_ETAPAS_ENABLED;
+    process.env.DISPENSACION_ETAPAS_ENABLED='true';
+    let browser;
+    try{
+        await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261124010000_stock_dispensacion/migration.sql'),'utf8'));
+        await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261201230000_dispensacion_evidencias_independientes/migration.sql'),'utf8'));
+        await db.query("INSERT INTO roles(id,nombre) VALUES(5,'DOMICILIARIO') ON CONFLICT(id) DO NOTHING");
+        await db.query(`INSERT INTO usuarios(id,nombre,apellido,correo,password,rol_id,estado)
+            VALUES(7,'Repartidor','Independiente','repartidor-independiente@test','hash',5,'ACTIVO'),
+                  (8,'Clinico','IPS','clinico-independiente@test','hash',4,'ACTIVO')`);
+        await db.query("INSERT INTO ips_eps(ips_id,eps_id,activa) VALUES('ips-a','A',true) ON CONFLICT(ips_id,eps_id) DO UPDATE SET activa=true");
+        await db.query("INSERT INTO ips_accesos(usuario_id,ips_id,activo,responsable,clinico) VALUES(8,'ips-a',true,false,true)");
+        await db.query(`INSERT INTO farmacia_personal_dispensacion(usuario_id,farmacia_id,perfil,activo)
+            VALUES(3,3,'RESPONSABLE',true),(7,3,'DOMICILIARIO',true)`);
+        const countBefore=(await db.query('SELECT count(*)::int AS n FROM solicitudes')).rows[0].n;
+        const stockBefore=(await db.query('SELECT stock FROM medicamentos WHERE id=1')).rows[0].stock;
+        const pdfDoc=await PDFDocument.create();pdfDoc.addPage();
+        const pdf=Buffer.from(await pdfDoc.save());
+        const png=await require('sharp')({create:{width:2,height:2,channels:3,background:{r:12,g:120,b:70}}}).png().toBuffer();
+        const tokens={};
+        for(const [id,role] of [[3,3],[7,5],[8,4]]){
+            const row=(await db.query('SELECT session_version FROM usuarios WHERE id=$1',[id])).rows[0];
+            tokens[role]=jwt.sign({id,rol:role,sv:row.session_version},'farmacia-integral-isolated',{expiresIn:'1h'});
+        }
+        browser=await abrirEdge();
+        const {send,evaluate,until}=browser;
+        await send('Network.setBlockedURLs',{urls:['https://*']});
+        await send('Page.addScriptToEvaluateOnNewDocument',{source:`const role=location.pathname.endsWith('/domiciliario.html')?5:location.pathname.endsWith('/ips.html')?4:3;const id={3:3,4:8,5:7}[role];sessionStorage.setItem('saludclick_token',${JSON.stringify(tokens)}[role]);sessionStorage.setItem('saludclick_user',JSON.stringify({id,rol:role,nombre:'Prueba'}));`});
+        const open=route=>send('Page.navigate',{url:origin+route});
+        await open('/pages/domiciliario.html');
+        await until(()=>evaluate("!!document.querySelector('#evidenciaAsignada input[name=evidencia]') && document.querySelector('#visitasAsignadas')?.textContent.includes('No tienes pedidos asignados')"));
+        const upload=async(name,type,bytes)=>{
+            const encoded=bytes.toString('base64');
+            await evaluate(`(()=>{const f=document.querySelector('#evidenciaAsignada');const d=new DataTransfer();d.items.add(new File([Uint8Array.from(atob(${JSON.stringify(encoded)}),c=>c.charCodeAt(0))],${JSON.stringify(name)},{type:${JSON.stringify(type)}}));f.elements.evidencia.files=d.files;f.elements.evidencia.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+            assert.equal(await evaluate("document.querySelector('#evidenciaAsignada button[type=submit]').disabled"),false,'Enviar evidencia debe habilitarse inmediatamente sin pedido');
+            await evaluate("document.querySelector('#evidenciaAsignada').requestSubmit()");
+            await until(async()=> (await db.query('SELECT count(*)::int AS n FROM dispensacion_evidencias_independientes')).rows[0].n>=1);
+            await until(()=>evaluate("document.querySelector('#evidenciaAsignada [role=status]')?.textContent.includes('Evidencia sin pedido asociado enviada')"));
+        };
+        await upload('evidencia-independiente.pdf','application/pdf',pdf);
+        await upload('evidencia-independiente.png','image/png',png);
+        const files=(await db.query('SELECT id,nombre,tipo_mime,contenido FROM dispensacion_evidencias_independientes ORDER BY fecha DESC')).rows;
+        assert.equal(files.length,2);assert.deepEqual(Buffer.from(files.find(f=>f.nombre.endsWith('.pdf')).contenido),pdf);
+        assert.deepEqual(Buffer.from(files.find(f=>f.nombre.endsWith('.png')).contenido),png);
+        assert.equal((await db.query('SELECT count(*)::int AS n FROM solicitudes')).rows[0].n,countBefore);
+        assert.equal((await db.query('SELECT stock FROM medicamentos WHERE id=1')).rows[0].stock,stockBefore);
+        for(const [id,role] of [[3,3],[8,4]]){
+            const headers={Authorization:'Bearer '+tokens[role],'Content-Type':'application/json'};
+            const listed=await fetch(origin+'/api/dispensacion/evidencias-sin-pedido?pagina=1',{headers});
+            assert.equal(listed.status,200);const data=await listed.json();
+            assert.equal(data.datos.total,2);assert.ok(data.datos.evidencias.every(e=>e.sin_pedido&&e.estado==='EVIDENCIA_SIN_PEDIDO'));
+            for(const file of files){
+                const downloaded=await fetch(origin+`/api/dispensacion/evidencias-sin-pedido/${file.id}?descarga=1`,{headers});
+                assert.equal(downloaded.status,200);assert.deepEqual(Buffer.from(await downloaded.arrayBuffer()),Buffer.from(file.contenido));
+            }
+        }
+        const patientSession=(await db.query('SELECT session_version FROM usuarios WHERE id=2')).rows[0].session_version;
+        const patientToken=jwt.sign({id:2,rol:2,sv:patientSession},'farmacia-integral-isolated',{expiresIn:'1h'});
+        assert.equal((await request('/dispensacion/evidencias-sin-pedido',{id:2,role:2,auth:patientToken})).status,403);
+        for(const [route,role] of [['/pages/farmacia-solicitudes.html',3],['/pages/ips.html',4]]){
+            await open(route);
+            await until(()=>evaluate("document.querySelectorAll('#historialEntregas details[data-entrega]').length===2 && [...document.querySelectorAll('#historialEntregas details[data-entrega]')].every(x=>x.textContent.includes('Evidencia sin pedido asociado'))"));
+            await evaluate("[...document.querySelectorAll('#historialEntregas details[data-entrega] .delivery-documents button')].find(b=>b.textContent==='Visualizar evidencia sin pedido asociado').click()");
+            await until(async()=>trace.some(row=>row.url.includes('/evidencias-sin-pedido/')&&row.status===200&&row.url.includes('?')));
+            await evaluate("[...document.querySelectorAll('#historialEntregas details[data-entrega] .delivery-documents button')].find(b=>b.textContent==='Descargar evidencia sin pedido asociado').click()");
+            await until(async()=>trace.some(row=>row.url.includes('/evidencias-sin-pedido/')&&row.status===200&&row.url.includes('descarga=1')));
+        }
+    }finally{
+        await browser?.cerrar();
+        if(previous===undefined)delete process.env.DISPENSACION_ETAPAS_ENABLED;else process.env.DISPENSACION_ETAPAS_ENABLED=previous;
     }
 });

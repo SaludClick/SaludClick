@@ -213,6 +213,26 @@ function createDispensacion(pool) {
         });
     }
 
+    async function domiciliariosFarmacia(actor) {
+        return tx(async db => {
+            if (await actorVigente(db, actor) !== 3) fail("OperaciÃ³n no autorizada.", 403);
+            const member = await miembroFarmacia(db, actor.id);
+            if (member?.perfil !== "RESPONSABLE") fail("Se requiere perfil responsable de farmacia.", 403);
+            const { rows } = await db.query(`SELECT u.id,
+                    concat_ws(' ',NULLIF(u.nombre,''),NULLIF(u.apellido,'')) AS nombre,
+                    (p.usuario_id IS NOT NULL) AS vinculado
+                FROM usuarios u
+                LEFT JOIN farmacia_personal_dispensacion p ON p.usuario_id=u.id AND p.activo
+                WHERE u.rol_id=5 AND u.estado='ACTIVO'
+                  AND (p.usuario_id IS NULL OR (p.farmacia_id=$1 AND p.perfil='DOMICILIARIO'))
+                ORDER BY lower(concat_ws(' ',u.nombre,u.apellido)),u.id`, [member.farmacia_id]);
+            return {
+                vinculados: rows.filter(row => row.vinculado),
+                disponibles: rows.filter(row => !row.vinculado)
+            };
+        });
+    }
+
     async function audit(db, actor, target, scope, input, revision) {
         await db.query(`INSERT INTO dispensacion_habilitaciones (actor_id,usuario_id,ambito,permiso,activo,revision)
             VALUES ($1,$2,$3,$4,$5,$6)`, [actor, target, scope, input.perfil, input.activo, revision]);
@@ -300,8 +320,14 @@ function createDispensacion(pool) {
         };
     }
 
+    async function detalleEntrega(db, order) {
+        const { rows } = await db.query(`SELECT m.nombre,(item.value)::int AS cantidad
+            FROM jsonb_each_text($1::jsonb) item JOIN medicamentos m ON m.id=item.key::int
+            ORDER BY m.nombre,m.id`, [JSON.stringify(order.preparadas)]);
+        return { medicamentos: rows, domiciliario_id: order.domiciliario_id };
+    }
+
     async function verificarPreparacionFormula(db,farmaciaId,pedidoId) {
-        require("../config/farmacia-stock").disponible();
         await require("../repositories/farmacia-operacion.repository").createRepository().verificarAsignacionEn(db,farmaciaId,pedidoId);
     }
 
@@ -316,7 +342,7 @@ function createDispensacion(pool) {
 
     async function revisarMedicamentos(db,solicitud,cantidades,documentada) {
         const ids=Object.keys(cantidades).map(Number);
-        const {rows}=await db.query(`SELECT requiere_formula,estado FROM medicamentos WHERE id=ANY($1::int[]) ORDER BY id FOR SHARE`,[ids]);
+        const {rows}=await db.query(`SELECT requiere_formula,estado FROM medicamentos WHERE id=ANY($1::int[]) ORDER BY id FOR KEY SHARE`,[ids]);
         if(rows.length!==ids.length||rows.some(m=>!m.estado||m.estado==="INACTIVO"))
             fail("Revisa la disponibilidad de los medicamentos.",409);
         if(documentada||rows.some(m=>m.requiere_formula!==false))
@@ -499,11 +525,17 @@ function createDispensacion(pool) {
                   FROM pagina p JOIN solicitudes s ON s.id=p.solicitud_id
                   LEFT JOIN dispensacion_eventos e ON e.solicitud_id=p.solicitud_id AND e.clave=p.clave
                   LEFT JOIN LATERAL (
-                    SELECT jsonb_agg(jsonb_build_object('nombre',m.nombre,'cantidad',x.cantidad) ORDER BY m.nombre,m.id) items,
-                      max(NULLIF(concat_ws(' ',c.nombre,c.apellido),'')) domiciliario
-                    FROM farmacia_stock_eventos x JOIN medicamentos m ON m.id=x.medicamento_id
-                    LEFT JOIN usuarios c ON c.id=x.domiciliario_id
-                    WHERE x.solicitud_id=p.solicitud_id AND x.clave=p.clave AND x.farmacia_id=p.farmacia_id AND x.tipo='ENTREGA'
+                    SELECT COALESCE(
+                        (SELECT jsonb_agg(jsonb_build_object('nombre',m.nombre,'cantidad',x.cantidad) ORDER BY m.nombre,m.id)
+                         FROM farmacia_stock_eventos x JOIN medicamentos m ON m.id=x.medicamento_id
+                         WHERE x.solicitud_id=p.solicitud_id AND x.clave=p.clave AND x.farmacia_id=p.farmacia_id AND x.tipo='ENTREGA'),
+                        e.resultado->'entrega'->'medicamentos') items,
+                      COALESCE(
+                        (SELECT max(NULLIF(concat_ws(' ',c.nombre,c.apellido),''))
+                         FROM farmacia_stock_eventos x JOIN usuarios c ON c.id=x.domiciliario_id
+                         WHERE x.solicitud_id=p.solicitud_id AND x.clave=p.clave AND x.farmacia_id=p.farmacia_id AND x.tipo='ENTREGA'),
+                        (SELECT NULLIF(concat_ws(' ',c.nombre,c.apellido),'') FROM usuarios c
+                         WHERE c.id=(e.resultado->'entrega'->>'domiciliario_id')::int)) domiciliario
                   ) movimientos ON true
                   LEFT JOIN LATERAL (
                     SELECT jsonb_agg(jsonb_build_object('id',f.id,'nombre',f.nombre_original,'descarga',g.permite_descarga)
@@ -567,6 +599,101 @@ function createDispensacion(pool) {
                   OR strpos(lower(u.cedula),lower($2))>0 OR s.id::text=ltrim($2,'#'))
                 ORDER BY e.fecha DESC,a.id LIMIT 26 OFFSET $3`,[ips.ips_id,buscar,(page-1)*25]);
             return {comprobantes:rows.slice(0,25),siguiente:rows.length>25?page+1:null};
+        });
+    }
+
+    async function enviarEvidenciaSinPedido(actor,clave,input) {
+        if(typeof clave!=="string"||!uuid.test(clave))fail("Se requiere Idempotency-Key UUID.");
+        campos(input,["nombre","contenido"]);
+        const file=leerArchivo(input.nombre,input.contenido,/\.(?:pdf|jpe?g|png)$/i,"Adjunta un PDF, JPG, JPEG o PNG de hasta 5 MB.");
+        if(!await validarArchivoComprobante(file.nombre,file.pdf))fail("El archivo de evidencia no es válido.");
+        if(process.env.NODE_ENV==="production"||process.env.CLAMSCAN_PATH)
+            await require("./private-file-scanner.service").scanBuffer(file.pdf,require("node:path").extname(file.nombre));
+        const mime=tipoComprobante(file.nombre);
+        return tx(async db=>{
+            if(await actorVigente(db,actor)!==5)fail("Operación no autorizada.",403);
+            const member=await miembroFarmacia(db,actor.id);
+            if(!member||member.perfil!=="DOMICILIARIO")fail("Membresía de domiciliario no vigente.",403);
+            const routes=await db.query(`SELECT DISTINCT ef.eps_id FROM eps_farmacias ef
+                JOIN eps_entidades eps ON eps.id=ef.eps_id AND eps.activa
+                WHERE ef.farmacia_id=$1 AND ef.activa AND EXISTS(
+                    SELECT 1 FROM ips_eps ie JOIN ips_entidades ips ON ips.id=ie.ips_id AND ips.activa
+                    WHERE ie.eps_id=ef.eps_id AND ie.activa)`,[member.farmacia_id]);
+            if(routes.rows.length!==1)fail("La farmacia del domiciliario requiere un vínculo activo con una sola EPS y al menos una IPS.",409);
+            const existing=await one(db,`SELECT id,nombre,sha256,fecha FROM dispensacion_evidencias_independientes
+                WHERE farmacia_id=$1 AND domiciliario_id=$2 AND clave=$3`,[member.farmacia_id,actor.id,clave.toLowerCase()]);
+            if(existing){
+                if(existing.sha256!==file.sha256)fail("La clave de envío ya fue usada con otro archivo.",409);
+                return {id:existing.id,nombre:existing.nombre,fecha:existing.fecha,sin_pedido:true,repetido:true};
+            }
+            const saved=await one(db,`INSERT INTO dispensacion_evidencias_independientes
+                (id,farmacia_id,eps_id,domiciliario_id,clave,nombre,tipo_mime,sha256,contenido)
+                VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id,nombre,fecha`,[
+                randomUUID(),member.farmacia_id,routes.rows[0].eps_id,actor.id,clave.toLowerCase(),file.nombre,mime,file.sha256,file.pdf]);
+            return {...saved,sin_pedido:true};
+        });
+    }
+
+    async function evidenciasSinPedido(actor,query) {
+        campos(query,["buscar","pagina","desde","hasta"]);
+        const buscar=query.buscar===undefined?"":text(query.buscar,"Archivo o domiciliario",120,false);
+        const page=query.pagina===undefined?1:id(query.pagina);
+        const date=value=>{
+            if(value===undefined||value==="")return null;
+            if(typeof value!=="string"||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(value)||!Number.isFinite(Date.parse(value))||new Date(value).toISOString().slice(0,10)!==value)fail("Fecha inválida.");
+            return value;
+        };
+        const desde=date(query.desde),hasta=date(query.hasta);
+        if(page>100000||(desde&&hasta&&desde>hasta))fail("Consulta de evidencias inválida.");
+        return tx(async db=>{
+            const scope=await ambitoHistorial(db,actor);
+            const access=scope.farmacia?"e.farmacia_id=$1":`EXISTS (
+                SELECT 1 FROM ips_eps ie JOIN ips_entidades ips ON ips.id=ie.ips_id AND ips.activa
+                JOIN eps_entidades eps ON eps.id=ie.eps_id AND eps.activa
+                WHERE ie.ips_id=$1 AND ie.eps_id=e.eps_id AND ie.activa AND EXISTS (
+                    SELECT 1 FROM eps_farmacias ef WHERE ef.farmacia_id=e.farmacia_id
+                    AND ef.eps_id=e.eps_id AND ef.activa))`;
+            const from=`FROM dispensacion_evidencias_independientes e JOIN usuarios c ON c.id=e.domiciliario_id
+                WHERE ${access} AND ($2='' OR strpos(lower(e.nombre),lower($2))>0
+                    OR strpos(lower(concat_ws(' ',c.nombre,c.apellido)),lower($2))>0)
+                  AND ($3::date IS NULL OR e.fecha>=($3::date::timestamp AT TIME ZONE 'America/Bogota'))
+                  AND ($4::date IS NULL OR e.fecha<(($4::date+1)::timestamp AT TIME ZONE 'America/Bogota'))`;
+            const params=[scope.value,buscar,desde,hasta];
+            const total=Number((await one(db,`SELECT count(*)::int AS total ${from}`,params)).total)||0;
+            const {rows}=await db.query(`SELECT e.id,e.nombre,e.tipo_mime,e.fecha,
+                concat_ws(' ',c.nombre,c.apellido) AS domiciliario ${from}
+                ORDER BY e.fecha DESC,e.id DESC LIMIT 10 OFFSET $5`,[...params,(page-1)*10]);
+            return {evidencias:rows.map(row=>({...row,estado:"EVIDENCIA_SIN_PEDIDO",sin_pedido:true})),total,paginas:Math.ceil(total/10)};
+        });
+    }
+
+    async function descargarEvidenciaSinPedido(actor,idInput) {
+        const evidenceId=claveVisita(idInput);
+        return tx(async db=>{
+            const role=await actorVigente(db,actor);
+            let access;
+            if(role===3){
+                const member=await miembroFarmacia(db,actor.id);
+                if(!member||!["OPERATIVO","RESPONSABLE"].includes(member.perfil))fail("Membresía de farmacia no vigente.",403);
+                access="e.farmacia_id=$1";
+                const {rows:[file]}=await db.query(`SELECT e.nombre,e.tipo_mime,e.contenido FROM dispensacion_evidencias_independientes e WHERE ${access} AND e.id=$2`,[member.farmacia_id,evidenceId]);
+                if(!file)fail("Evidencia no disponible.",404);
+                return file;
+            }
+            if(role===4){
+                const ips=await miembroIps(db,actor.id);
+                if(!ips?.clinico&&!ips?.responsable)fail("Se requiere autorización clínica en la IPS.",403);
+                const file=await one(db,`SELECT e.nombre,e.tipo_mime,e.contenido FROM dispensacion_evidencias_independientes e
+                    WHERE e.id=$1 AND EXISTS (
+                        SELECT 1 FROM ips_eps ie JOIN ips_entidades i ON i.id=ie.ips_id AND i.activa
+                        JOIN eps_entidades eps ON eps.id=ie.eps_id AND eps.activa
+                        WHERE ie.ips_id=$2 AND ie.eps_id=e.eps_id AND ie.activa AND EXISTS (
+                            SELECT 1 FROM eps_farmacias ef WHERE ef.farmacia_id=e.farmacia_id
+                            AND ef.eps_id=e.eps_id AND ef.activa))`,[evidenceId,ips.ips_id]);
+                if(!file)fail("Evidencia no disponible.",404);
+                return file;
+            }
+            fail("Operación no autorizada.",403);
         });
     }
 
@@ -681,6 +808,7 @@ function createDispensacion(pool) {
 
             const estado = order?.estado;
             let comprobanteId;
+            let detalleEntregaConfirmada;
             let notificarFarmacia;
             if (terminales.has(estado) || (order?.vencida && !["CANCELAR", "REPROGRAMAR_VISITA", "RESULTADO_VISITA"].includes(accion))) {
                 fail("La solicitud está cerrada o vencida.", 409);
@@ -852,6 +980,7 @@ function createDispensacion(pool) {
                         if (conciliacion || data.resultado === "ENTREGADA") {
                             if (order.vencida) fail("La autorización ya venció.", 409);
                             if (!solicitud.solo_formula && signed.cantidad !== 2) fail("Se requiere confirmación del paciente.", 409);
+                            detalleEntregaConfirmada = await detalleEntrega(db, order);
                             comprobanteId=await guardarComprobante(db,order,data.comprobante,pdf);
                             await moverStock(db, { ...inventario, entrega: true });
                             descontar(next);
@@ -870,6 +999,7 @@ function createDispensacion(pool) {
                         exige("PREPARADA");
                         if (solicitud.solo_formula||solicitud.tipo_entrega !== "RECOGER") fail("El pedido requiere visita.", 409);
                         await revisarMedicamentos(db,solicitud,order.preparadas,!!order.autorizacion_actor_id);
+                        detalleEntregaConfirmada = await detalleEntrega(db, order);
                         await moverStock(db, { ...inventario, entrega: true });
                         descontar(next);
                         break;
@@ -883,6 +1013,7 @@ function createDispensacion(pool) {
             const result = role === 1 ? { solicitud_id: pedidoId, estado: order.estado, farmacia_id: order.farmacia_id } :
                 role === 5 || receptor ? { solicitud_id: pedidoId, estado: order.estado, visita_id: order.visita_activa } : snapshot(order);
             if(comprobanteId)result.comprobante_id=comprobanteId;
+            if(detalleEntregaConfirmada)result.entrega=detalleEntregaConfirmada;
             await db.query(`INSERT INTO dispensacion_eventos (solicitud_id,clave,actor_id,accion,entrada,resultado)
                 VALUES ($1,$2,$3,$4,$5,$6)`, [pedidoId, clave, actor.id, accion, JSON.stringify(data), JSON.stringify(result)]);
             if(comprobanteId)notificarFarmacia=["Comprobante de entrega recibido","El comprobante está disponible en el detalle de la solicitud.",`comprobante:${comprobanteId}`];
@@ -1069,7 +1200,7 @@ function createDispensacion(pool) {
         });
     }
 
-    return { configurarIps, habilitarFarmacia, habilitarIps, procesar, emitirAutorizacion, consultar, misVisitas, documentos, adjuntarVisita, adjuntosPaciente, autorizacionesIps, autorizacionPdf, comprobantesIps, comprobantesPedido, historialEntregas, documentoHistorial };
+    return { configurarIps, habilitarFarmacia, domiciliariosFarmacia, habilitarIps, procesar, emitirAutorizacion, consultar, misVisitas, documentos, adjuntarVisita, adjuntosPaciente, autorizacionesIps, autorizacionPdf, comprobantesIps, comprobantesPedido, historialEntregas, documentoHistorial, enviarEvidenciaSinPedido, evidenciasSinPedido, descargarEvidenciaSinPedido };
 }
 
 module.exports = { createDispensacion };

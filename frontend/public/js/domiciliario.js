@@ -32,22 +32,25 @@ if (checkAuthGuard()) {
     const refresh = document.getElementById("actualizarVisitas");
     document.getElementById("btnLogout").addEventListener("click", logout);
     refresh.addEventListener("click", () => cargar());
-    async function operar(visita, accion, extra, button) {
+    async function operar(visita, accion, extra, button, signal, actualizarEnSegundoPlano = false) {
         const intent = `saludclick:visita:${visita.visita_id}:${accion}:${extra.resultado || ""}`;
         const key = sessionStorage.getItem(intent) || crypto.randomUUID();
         sessionStorage.setItem(intent, key);
         button.disabled = true;
         try {
             await apiFetch(`/api/dispensacion/solicitudes/${visita.solicitud_id}/etapas/${accion}`, {
-                method: "POST", headers: { "Idempotency-Key": key },
+                method: "POST", headers: { "Idempotency-Key": key }, signal,
                 body: JSON.stringify({ visita_id: visita.visita_id, ...extra })
             });
             sessionStorage.removeItem(intent);
-            await cargar(accion === "INICIAR_VISITA" ? "Visita iniciada." : extra.resultado==="ENTREGADA"
+            const mensaje = accion === "INICIAR_VISITA" ? "Visita iniciada." : extra.resultado==="ENTREGADA"
                 ? "Entrega confirmada. Comprobante disponible para la farmacia y la IPS."
-                : "Resultado registrado.");
+                : "Resultado registrado.";
+            if (actualizarEnSegundoPlano) void cargar(mensaje);
+            else await cargar(mensaje);
             return true;
         } catch (error) {
+            if (signal?.aborted) error.message = "El envío superó 30 segundos. Puedes reintentar; se conserva la protección contra duplicados.";
             if (error.status && error.status < 500) sessionStorage.removeItem(intent);
             estado.textContent = error.message;
             return false;
@@ -60,10 +63,12 @@ if (checkAuthGuard()) {
     const adjuntar = evidencia.querySelector("[data-adjuntar]");
     const vistaPrevia = evidencia.querySelector("[data-vista-previa]");
     const enviar = evidencia.querySelector('button[type="submit"]');
+    const textoEnviar = enviar.textContent;
     const avisoEvidencia = evidencia.querySelector('[role="status"]');
     let entregasEnCurso = new Map();
     let enviando = false;
     let intentoVisita;
+    let intentoSinPedido;
 
     function actualizarEvidencia() {
         const seleccionada = entregasEnCurso.get(entrega.value);
@@ -71,7 +76,7 @@ if (checkAuthGuard()) {
         entrega.disabled = enviando || !entregasEnCurso.size;
         archivo.disabled = adjuntar.disabled = enviando;
         vistaPrevia.disabled = enviando || !valido;
-        enviar.disabled = enviando || !valido || !seleccionada || Date.parse(seleccionada.vence_at) <= Date.now();
+        enviar.disabled = enviando || !valido || Boolean(entrega.value && (!seleccionada || Date.parse(seleccionada.vence_at) <= Date.now()));
     }
 
     function listarEntregasEvidencia(visitas) {
@@ -90,6 +95,7 @@ if (checkAuthGuard()) {
     archivo.addEventListener("change", () => {
         if (intentoVisita) sessionStorage.removeItem(`saludclick:visita:${intentoVisita}:RESULTADO_VISITA:ENTREGADA`);
         intentoVisita = undefined;
+        intentoSinPedido = undefined;
         const file = archivo.files[0];
         if (file && !evidenciaValida(file)) archivo.value = "";
         avisoEvidencia.textContent = archivo.files[0]?.name || (file ? evidenciaInvalida : "");
@@ -100,12 +106,50 @@ if (checkAuthGuard()) {
         actualizarEvidencia();
         if (enviar.disabled) return;
         const visita = entregasEnCurso.get(entrega.value);
+        if(!visita){
+            enviando=true;
+            evidencia.setAttribute("aria-busy","true");
+            enviar.textContent="Enviando evidencia…";
+            avisoEvidencia.textContent="Enviando evidencia…";
+            actualizarEvidencia();
+            const controller=new AbortController();
+            const timeout=setTimeout(()=>controller.abort(),30000);
+            try{
+                const comprobante=await leerEvidencia(archivo.files[0]);
+                intentoSinPedido ||= crypto.randomUUID();
+                const response=await apiFetch("/api/dispensacion/evidencias-sin-pedido",{
+                    method:"POST",headers:{"Idempotency-Key":intentoSinPedido},signal:controller.signal,
+                    body:JSON.stringify(comprobante)
+                });
+                if(response?.datos?.sin_pedido!==true)throw new Error("El servidor no confirmó la evidencia independiente.");
+                archivo.value="";
+                intentoSinPedido=undefined;
+                avisoEvidencia.textContent="Evidencia sin pedido asociado enviada a Farmacia e IPS vinculadas.";
+            }catch(error){
+                avisoEvidencia.textContent=controller.signal.aborted
+                    ?"El envío superó 30 segundos. Puedes reintentar sin duplicar la evidencia."
+                    :error.message;
+            }finally{
+                clearTimeout(timeout);
+                enviando=false;
+                evidencia.removeAttribute("aria-busy");
+                enviar.textContent=textoEnviar;
+                actualizarEvidencia();
+            }
+            return;
+        }
         enviando = true;
+        evidencia.setAttribute("aria-busy", "true");
+        enviar.textContent = "Enviando evidencia…";
+        avisoEvidencia.textContent = "Enviando evidencia…";
         actualizarEvidencia();
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 30000);
         try {
             const comprobante = await leerEvidencia(archivo.files[0]);
             intentoVisita = visita.visita_id;
-            if (await operar(visita, "RESULTADO_VISITA", { resultado: "ENTREGADA", comprobante }, enviar)) {
+            const enviada = await operar(visita, "RESULTADO_VISITA", { resultado: "ENTREGADA", comprobante }, enviar, controller.signal, true);
+            if (enviada) {
                 archivo.value = "";
                 intentoVisita = undefined;
                 avisoEvidencia.textContent = "Evidencia enviada. Entrega confirmada.";
@@ -113,9 +157,14 @@ if (checkAuthGuard()) {
                 avisoEvidencia.textContent = estado.textContent;
             }
         } catch (error) {
-            avisoEvidencia.textContent = error.message;
+            avisoEvidencia.textContent = controller.signal.aborted
+                ? "El envío superó 30 segundos. Puedes reintentar; se conserva la protección contra duplicados."
+                : error.message;
         } finally {
+            clearTimeout(timeout);
             enviando = false;
+            evidencia.removeAttribute("aria-busy");
+            enviar.textContent = textoEnviar;
             actualizarEvidencia();
         }
     });
@@ -146,7 +195,7 @@ if (checkAuthGuard()) {
             const start = document.createElement("button");
             start.type = "button";
             start.className = "ad-primary";
-            start.textContent = "Iniciar visita";
+            start.textContent = "Aceptar pedido e iniciar entrega";
             start.addEventListener("click", () => operar(visita, "INICIAR_VISITA", {}, start));
             card.append(start);
         } else {
@@ -275,7 +324,7 @@ if (checkAuthGuard()) {
             }
             mostrarGrupo("visitasAsignadas", datos.visitas.filter(visita => !visita.iniciada).map(tarjeta),
                 datos.visitas.length ? "No tienes pedidos por iniciar."
-                    : "No tienes pedidos asignados. Podrás adjuntar la evidencia cuando tengas una entrega asignada y hayas iniciado la visita.");
+                    : "No tienes pedidos asignados. Puedes enviar evidencia sin pedido asociado o adjuntarla a una entrega iniciada.");
             mostrarGrupo("visitasEnCamino", datos.visitas.filter(visita => visita.iniciada).map(tarjeta), "No tienes entregas en camino.");
             mostrarGrupo("visitasCompletadas", datos.completadas.map(tarjetaCompletada), "Aún no tienes entregas completadas.");
             listarEntregasEvidencia(datos.visitas);
