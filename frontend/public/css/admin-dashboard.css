@@ -198,3 +198,9 @@ body.ad-workspace.role-dashboard:has(#adminView) .ac-placeholder > span { margin
 @media (max-width: 380px) {
     body.ad-workspace.role-dashboard:has(#adminView) #adminView > .role-metrics { grid-template-columns: minmax(0, 1fr); }
 }
+
+@media (min-width: 1024px) {
+    body.ad-workspace.role-dashboard:has(#adminView) .ad-main {
+        padding-block: 0 1rem;
+    }
+}

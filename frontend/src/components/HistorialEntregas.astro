@@ -34,6 +34,10 @@
   .delivery-history nav { display:flex; gap:.6rem; align-items:center; flex-wrap:wrap; }
   @media(max-width:650px) {
     .delivery-history form { grid-template-columns:repeat(2,minmax(0,1fr)); }
+    .delivery-history input { min-inline-size:0; }
     .delivery-history form label:first-child,.delivery-history form button { grid-column:1/-1; }
+  }
+  @media(max-width:360px) {
+    .delivery-history form { grid-template-columns:minmax(0,1fr); }
   }
 </style>

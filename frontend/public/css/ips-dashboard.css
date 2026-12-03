@@ -248,3 +248,13 @@ body.ad-workspace:has(> [data-panel-menu="ips"]) { padding-top: 0; }
 @media (prefers-reduced-motion: reduce) {
     .ips-dashboard *, .ips-dashboard *::before, .ips-dashboard *::after { transition-duration: .01ms !important; }
 }
+
+@media (min-width: 1024px) {
+    [data-panel-menu="ips"] > .ad-main {
+        padding-block: 0 1rem;
+    }
+
+    [data-panel-menu="ips"] > .ad-main > .saludclick-theme-floating {
+        inset-block-start: .4rem;
+    }
+}

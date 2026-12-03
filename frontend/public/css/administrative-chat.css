@@ -55,3 +55,9 @@ body.ad-workspace[data-client="true"] {
         & .ad-notification { flex-wrap: wrap; }
     }
 }
+
+@media (min-width: 1024px) {
+    body.ad-workspace[data-client="true"] .ad-main {
+        padding-block: 0 1rem;
+    }
+}

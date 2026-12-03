@@ -327,6 +327,30 @@
     }
 }
 
+@media (min-width: 761px) and (max-width: 900px) {
+    .home-page nav#menu {
+        min-inline-size: 0;
+    }
+
+    .home-page nav#menu .home-nav-links a {
+        min-inline-size: 0;
+        white-space: normal;
+    }
+}
+
+@media (max-width: 360px) {
+    .home-page .nav-container.home-header-row {
+        gap: .375rem;
+    }
+
+    .home-page .home-header-row .home-login-link {
+        flex-shrink: 1;
+        min-inline-size: 0;
+        text-align: center;
+        white-space: normal;
+    }
+}
+
 @media (max-width: 760px) {
     .home-page nav#menu {
         right: 0;

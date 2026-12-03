@@ -473,3 +473,9 @@ body.farmacia-dashboard-page #farmaciaLinkedEps { margin: 0; color: #48635c; fon
     .farmacia-dashboard-table { min-width: 25rem; }
     .farmacia-dashboard-table :is(th, td) { padding: .58rem .3rem; font-size: .8rem; }
 }
+
+@media (min-width: 1024px) {
+    #farmaciaApp:not([data-farmacia-module="dashboard"]) .farmacia-main {
+        padding-block-end: var(--farmacia-space);
+    }
+}

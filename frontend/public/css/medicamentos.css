@@ -95,3 +95,9 @@
 @media (max-width: 480px) {
     .patient-actions > a { width: 100%; }
 }
+
+@media (min-width: 1024px) {
+    .medicamentos-page .mc-main {
+        padding-block-end: 1.5rem;
+    }
+}

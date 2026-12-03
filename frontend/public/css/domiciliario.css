@@ -131,3 +131,9 @@
     .courier-page :is(.visitas-lista, .ad-heading) button { min-height: 2.75rem; }
     .courier-page .visitas-lista > article .courier-status { font-size: .75rem; padding-inline: .45rem; }
 }
+
+@media (min-width: 1024px) {
+    .courier-page .ad-main {
+        padding-block: 0 1rem;
+    }
+}

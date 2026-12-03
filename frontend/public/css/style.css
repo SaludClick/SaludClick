@@ -7541,7 +7541,7 @@ a {
     }
 
     .auth-layout {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         gap: 28px;
         padding: 22px 0 28px;
     }
@@ -8374,5 +8374,84 @@ body.dashboard-page:has(.profile-header):has(#menu > a[href="/pages/dashboard.ht
     @media (max-width: 620px) {
         & .perfil-grid { grid-template-columns: minmax(0, 1fr); }
         & .profile-actions-wrapper button { min-height: 2.75rem; }
+    }
+}
+
+/* Estas páginas no tienen una barra fija que requiera una reserva superior. */
+body.admin-console:has(> .admin-app),
+body.ad-workspace:has(> main.ad-main),
+body:has(> main.min-vh-100, #recuperarForm, #restablecerForm) {
+    padding-block-start: 0;
+}
+
+@media (max-width: 900px) {
+    .admin-console {
+        min-inline-size: 0;
+    }
+}
+
+@media (max-width: 760px) {
+    .auth-panel,
+    .auth-page .form-control {
+        min-inline-size: 0;
+    }
+
+    body:has(#recuperarForm) > main.py-5 {
+        padding-block: 1.5rem !important;
+    }
+
+    body:has(#restablecerForm) {
+        flex-direction: column;
+    }
+
+    body:has(#restablecerForm) > .auth-footer {
+        flex-direction: column;
+        margin-block-start: auto;
+    }
+}
+
+@media (min-width: 1024px) {
+    body.ad-workspace > main.ad-main {
+        padding-block: 1rem;
+    }
+
+    body.ad-workspace > main.ad-main > .ad-heading:first-child {
+        margin-block-start: 0;
+    }
+
+    body.admin-console [data-panel-menu="eps"] .admin-content {
+        padding-block-end: 1.5rem;
+    }
+
+    body:has(#recuperarForm) > main.py-5 {
+        /* Bootstrap aplica py-5 con !important. */
+        padding-block: 1.5rem !important;
+    }
+
+    .auth-page .auth-shell {
+        padding-block: 1rem;
+    }
+
+    .auth-page .auth-layout {
+        padding-block: 1rem 1.25rem;
+    }
+
+    body:is(.dashboard-page, .checkout-payment-page, :has(#tablaHistorial, #formulaForm)):has(> .footer) {
+        display: flex;
+        flex-direction: column;
+    }
+
+    body:is(.dashboard-page, .checkout-payment-page, :has(#tablaHistorial, #formulaForm)) > .footer {
+        margin-block-start: auto;
+    }
+
+    .page-content:has(#formulaForm) {
+        min-height: 0;
+        flex: 1;
+        padding-block: 1.5rem;
+    }
+
+    .checkout-payment-page .checkout-main {
+        padding-block: 1.5rem;
     }
 }

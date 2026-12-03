@@ -394,3 +394,9 @@ html[data-theme="dark"] #farmaciaApp[data-farmacia-module="dashboard"] {
 @media (max-width: 350px) {
     #farmaciaApp[data-farmacia-module="dashboard"] #farmaciaDashboardMetrics { grid-template-columns: minmax(0, 1fr); }
 }
+
+@media (min-width: 1024px) {
+    #farmaciaApp[data-farmacia-module="dashboard"] .farmacia-main {
+        padding-block-end: var(--farmacia-space);
+    }
+}

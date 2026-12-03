@@ -115,3 +115,9 @@ body.patient-dashboard { padding-top: 0; font-family: "Segoe UI", system-ui, san
     .patient-dashboard .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .patient-dashboard .dashboard-stats .ad-stat { min-width: 0; gap: .35rem; }
 }
+
+@media (min-width: 1024px) {
+    .patient-dashboard .ad-main {
+        padding-block: 0 1rem;
+    }
+}

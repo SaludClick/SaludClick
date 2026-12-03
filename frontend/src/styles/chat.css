@@ -607,3 +607,10 @@ body:has(#logout:not([hidden])) main.vitalix-page:has(
     & .vitalix-option { min-width: 0; gap: .35rem; padding: .45rem; }
   }
 }
+
+@media (min-width: 1024px) {
+    /* El pie de la portada ya separa sus enlaces del lanzador. */
+    body.home-page:has(.vitalix-widget) {
+        padding-block-end: 0;
+    }
+}
