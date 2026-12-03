@@ -77,6 +77,9 @@ async function scanBuffer(buffer, extension = ".bin", {
 } = {}) {
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw scanError(400);
     if (process.env.PRIVATE_SCAN_URL) return scanRemotely(buffer);
+    if (process.env.RENDER === "true" && process.env.PRIVATE_SCANNER_WORKER !== "true") {
+        throw Object.assign(new Error("La carga de archivos está deshabilitada hasta configurar el análisis de seguridad."), { status: 503 });
+    }
     const ext = /^\.[a-z0-9]{1,8}$/i.test(extension) ? extension.toLowerCase() : ".bin";
     const quarantine = path.join(root, "quarantine");
     await fsPromises.mkdir(root, { recursive: true, mode: 0o700 });

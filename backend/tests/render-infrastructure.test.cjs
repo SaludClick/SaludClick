@@ -23,14 +23,32 @@ const env = {
     RESEND_API_KEY: "re_test", RESEND_FROM: "test@example.com"
 };
 
-test("Render exige Storage, escáner HTTPS y correo por API", async t => {
+test("Render exige Storage y correo por API y valida el escáner si se configura", async t => {
     assert.deepEqual(productionConfigurationErrors(env), []);
+    assert.deepEqual(productionConfigurationErrors({ ...env, PRIVATE_SCAN_URL: "", PRIVATE_SCAN_TOKEN: "" }), []);
+    assert.match(productionConfigurationErrors({ ...env, PRIVATE_SCAN_URL: "" }).join(), /PRIVATE_SCAN_URL/);
+    assert.match(productionConfigurationErrors({ ...env, PRIVATE_SCAN_TOKEN: "" }).join(), /PRIVATE_SCAN_TOKEN/);
     assert.match(productionConfigurationErrors({ ...env, PRIVATE_SCAN_URL: "http://scanner.example/scan" }).join(), /PRIVATE_SCAN_URL/);
     assert.match(productionConfigurationErrors({ ...env, PRIVATE_STORAGE_KEY: "", RESEND_API_KEY: "" }).join(), /PRIVATE_STORAGE_KEY.*RESEND_API_KEY/);
     const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ public: true }));
     await assert.rejects(verifyPrivateStorage(env), /privado/);
     fetch.mock.mockImplementation(async () => Response.json({ public: false }));
     await verifyPrivateStorage(env);
+});
+
+test("Render sin escáner rechaza archivos sin intentar guardarlos ni analizarlos", async t => {
+    const values = { RENDER: "true", PRIVATE_SCAN_URL: "", PRIVATE_SCANNER_WORKER: "" };
+    for (const [name, value] of Object.entries(values)) {
+        const previous = process.env[name];
+        process.env[name] = value;
+        t.after(() => previous === undefined ? delete process.env[name] : process.env[name] = previous);
+    }
+    const runner = t.mock.fn();
+    const mkdir = t.mock.fn();
+    await assert.rejects(scanBuffer(Buffer.from("PDF ficticio"), ".pdf", { runner, fsPromises: { mkdir } }),
+        { status: 503, message: /carga de archivos está deshabilitada/ });
+    assert.equal(runner.mock.callCount(), 0);
+    assert.equal(mkdir.mock.callCount(), 0);
 });
 
 test("Storage conserva los nombres y usa operaciones autenticadas", async t => {

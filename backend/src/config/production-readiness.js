@@ -45,13 +45,13 @@ function productionConfigurationErrors(env = process.env, root = path.resolve(__
         if (!(["redis:", "rediss:"].includes(redis.protocol) && redis.hostname)) throw new Error();
     } catch { errors.push("REDIS_URL debe ser una URL redis:// o rediss:// válida."); }
 
-    if (render || env.PRIVATE_SCAN_URL) {
+    if (env.PRIVATE_SCAN_URL || env.PRIVATE_SCAN_TOKEN) {
         try {
             const url = new URL(env.PRIVATE_SCAN_URL);
             if (url.protocol !== "https:" || url.pathname !== "/scan" || url.username || url.password || url.search || url.hash) throw new Error();
         } catch { errors.push("PRIVATE_SCAN_URL debe ser una URL HTTPS terminada en /scan."); }
         if (!/^[a-f0-9]{64}$/i.test(env.PRIVATE_SCAN_TOKEN || "")) errors.push("PRIVATE_SCAN_TOKEN debe tener 64 caracteres hexadecimales.");
-    } else {
+    } else if (!render) {
         for (const [name, value] of [["CLAMSCAN_PATH", env.CLAMSCAN_PATH || "/usr/bin/clamscan"], ["CLAMAV_DB_DIR", env.CLAMAV_DB_DIR]]) {
             if (!value || !path.isAbsolute(value)) errors.push(`${name} debe ser una ruta absoluta.`);
         }
