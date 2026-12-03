@@ -1123,15 +1123,44 @@ test('controles del frontend en Edge headless', { timeout: 300000 }, async t => 
         assert.ok(dimensions.scrollWidth<=dimensions.width,`Desbordamiento horizontal: ${JSON.stringify(dimensions)}`);
         await send('Emulation.clearDeviceMetricsOverride');
     });
+    await t.test('navegación entre módulos sin avisos de verificación', async () => {
+        for (const [role, home, links] of [
+            [1, 'admin', ['#usuarios', '#solicitudes']],
+            [2, 'dashboard', ['medicamentos.html', 'dashboard.html']],
+            [4, 'eps-v1', ['#afiliados', '#notificaciones']],
+            [5, 'domiciliario', ['#enCamino', '#completadas']]
+        ]) {
+            await go('/login.html');
+            await sinSesion();
+            await evaluate(`sessionStorage.setItem('saludclick_token', 'frontend-test-only');
+                sessionStorage.setItem('saludclick_user', JSON.stringify({id: 1, rol: ${role}}));`);
+            await go(`/pages/${home}.html`);
+            for (const href of links) {
+                const clicked = await evaluate(`[...document.querySelectorAll('nav a[href]')].some(link => {
+                    if (!link.href.endsWith(${JSON.stringify(href)})) return false;
+                    link.click();
+                    return true;
+                })`);
+                assert.ok(clicked, `${home}: enlace a ${href}`);
+                await until(() => evaluate(href.startsWith('#')
+                    ? `location.hash === ${JSON.stringify(href)}`
+                    : `location.pathname === ${JSON.stringify('/pages/' + href)} && document.readyState === 'complete'`));
+                assert.doesNotMatch(await evaluate('document.body.innerText'), /Verificando (acceso|permisos|tu identidad)/i);
+            }
+        }
+    });
     await t.test('login respeta el rol incluso si existe un destino pendiente ajeno', async () => {
         try {
-            for (const [role, home] of [[1, '/pages/admin.html'], [3, '/pages/farmacia.html'], [4, '/pages/eps.html']]) {
+            for (const [role, home] of [[1, '/pages/admin.html'], [2, '/pages/dashboard.html'], [3, '/pages/farmacia.html'], [4, '/pages/eps.html'], [5, '/pages/domiciliario.html']]) {
                 await sinSesion();
                 await go('/login.html');
-                await evaluate(`sessionStorage.setItem('${destinoKey}', '/pages/pedidos.html')`);
+                const destinoAjeno = role === 1 ? '/pages/pedidos.html' : '/pages/admin.html';
+                await evaluate(`sessionStorage.setItem('${destinoKey}', '${destinoAjeno}')`);
+                const dialogosAntes = dialogs.length;
                 loginRole = role;
                 await login(role);
                 await esperarPagina(home);
+                assert.equal(dialogs.length, dialogosAntes);
                 assert.equal(await evaluate(`sessionStorage.getItem('${destinoKey}')`), null);
             }
         } finally { loginRole = 2; }

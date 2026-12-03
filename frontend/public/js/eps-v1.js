@@ -153,6 +153,7 @@ function init() {
       workspace.replaceChildren();
       document.getElementById('epsAccess').textContent = 'Acceso IPS verificado';
       document.getElementById('epsAccess').setAttribute('aria-busy', 'false');
+      document.getElementById('epsAccess').hidden = false;
       if (current === 'dashboard') dashboard(data.estadisticas);
       else if (current === 'perfil') profile(data.perfil);
       else {
@@ -173,6 +174,7 @@ function init() {
       document.getElementById('epsAccess').textContent =
         'No se pudo verificar o cargar el modulo IPS';
       document.getElementById('epsAccess').setAttribute('aria-busy', 'false');
+      document.getElementById('epsAccess').hidden = false;
       showError(e);
     } finally {
       if (ticket === serial) workspace.setAttribute('aria-busy', 'false');

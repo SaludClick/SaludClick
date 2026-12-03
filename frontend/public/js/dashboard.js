@@ -61,14 +61,17 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
         for (const id of names) text(id, "Usuario");
         text("bienvenida", "Bienvenido");
         identity?.setAttribute("aria-busy", "true");
-        if (identityStatus) identityStatus.textContent = "Verificando tu identidad...";
+        if (identityStatus) identityStatus.hidden = true;
     }
     function expired() {
         clear();
         tracking.setAttribute("aria-busy", "false");
         trackingStatus.textContent = "Inicia sesión para consultar tus pedidos.";
         identity?.setAttribute("aria-busy", "false");
-        if (identityStatus) identityStatus.textContent = "Sesión expirada";
+        if (identityStatus) {
+            identityStatus.textContent = "Sesión expirada";
+            identityStatus.hidden = false;
+        }
         state("expired", "Tu sesión expiró. Inicia sesión nuevamente.");
     }
     async function load() {
@@ -123,6 +126,7 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
         if (profile.status === "rejected" || invalidIdentity) {
             if (identityStatus) identityStatus.textContent = "No se pudo verificar tu identidad. Vuelve a cargar la página.";
         }
+        if (identityStatus) identityStatus.hidden = false;
         identity?.setAttribute("aria-busy", "false");
         tracking.setAttribute("aria-busy", "false");
         if (profile.status === "fulfilled" && !invalidIdentity && orders.status === "fulfilled" && Array.isArray(orders.value.pedidos)) {

@@ -3,7 +3,7 @@ const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const http = require('node:http');
-let records, calls, failure;
+let records, calls, failure, reservationDb;
 const users = [{ id: 30, rol_id: 3, estado: 'ACTIVO' }, { id: 31, rol_id: 3, estado: 'INACTIVO' }, { id: 32, rol_id: 4, estado: 'ACTIVO' }];
 function matches(row, where = {}) {
     return Object.entries(where).every(([key, value]) => {
@@ -29,11 +29,16 @@ const db = {
         async findMany(options) { calls.push({ operation: 'list', options }); if (failure) throw failure;
             return records.filter(row => matches(row, options.where)).sort((a,b) => a.nombre.localeCompare(b.nombre) || a.id-b.id).slice(options.skip, options.skip+options.take).map(row => project(row, options.select)); },
         async count({ where } = {}) { if (failure) throw failure; return records.filter(row => matches(row, where)).length; },
+        async aggregate({ where }) {
+            const matching = records.filter(row => matches(row, where));
+            return { _sum: { stock: matching.length ? matching.reduce((sum, row) => sum + row.stock, 0) : null } };
+        },
         async findUnique({ where, select }) { calls.push({ operation: 'detail', where }); if (failure) throw failure; return project(records.find(row => row.id === where.id), select); }
     },
     solicitud: { findMany: async () => [], count: async () => 0, groupBy: async () => [] },
     $queryRawUnsafe: async (sql, ids) => {
         if (failure) throw failure;
+        if (sql.includes('FROM dispensaciones_etapas')) return reservationDb ? (await reservationDb.query(sql, [ids])).rows : [];
         if (ids) return records.filter(row => JSON.parse(ids).includes(row.id)).map(row=>({id:row.id,stock_minimo:row.stock_minimo??0}));
         return records.filter(row=>row.estado==='DISPONIBLE'&&row.stock>0&&row.stock<=(row.stock_minimo??0)).map(row=>({id:row.id}));
     },
@@ -87,10 +92,45 @@ test('paginación estable y resumen global: disponibles requieren stock positivo
     for (const path of ['/inventario','/medicamentos']) {
         const first = await request(path), second = await request(`${path}?pagina=2`);
         assert.equal(first.status,200); assert.equal(first.cache,'no-store'); assert.equal(first.data.medicamentos.length,25);
-        assert.deepEqual(first.data.resumen,{total:61,disponibles:55,agotados:2,inactivos:1,inconsistentes:2,desconocidos:1,bajos:0});
+        assert.deepEqual(first.data.resumen,{total:61,disponibles:55,agotados:2,inactivos:1,inconsistentes:2,desconocidos:1,bajos:0,...(path==='/inventario'?{unidades:550}:{})});
         assert.equal(first.data.medicamentos.some(a=>second.data.medicamentos.some(b=>a.id===b.id)),false);
         assert.equal((await request(`${path}?tamano=50`)).data.medicamentos.length,50);
         assert.deepEqual((await request(`${path}?pagina=100`)).data.medicamentos,[]);
+    }
+});
+test('inventario global: saldo disponible neto y reservas vigentes de dispensación por medicamento', async () => {
+    const { PGlite } = require('@electric-sql/pglite');
+    reservationDb = new PGlite();
+    try {
+        await reservationDb.exec(`
+            CREATE TABLE dispensaciones_etapas(solicitud_id int PRIMARY KEY, estado text, preparadas jsonb);
+            CREATE TABLE farmacia_stock_eventos(solicitud_id int);
+            INSERT INTO dispensaciones_etapas VALUES
+                (1,'PREPARADA','{"1":3,"2":1}'), (2,'EN_REPARTO','{"1":2}'),
+                (3,'ENTREGADA','{"1":8}'), (4,'CANCELADA','{"1":7}'),
+                (5,'PARCIAL','{}'), (6,'PREPARADA','{"1":5}'), (7,'RECHAZADA','{"1":4}');
+            INSERT INTO farmacia_stock_eventos VALUES (6);
+        `);
+        records = [medication(1,{stock:4}), medication(2,{stock:0}), medication(3,{stock:9,estado:'INACTIVO'})];
+        const first = await request('/inventario?tamano=1');
+        assert.equal(first.status, 200);
+        assert.equal(first.data.resumen.unidades, 4);
+        assert.equal(first.data.medicamentos[0].stock, 4);
+        assert.equal(first.data.medicamentos[0].reservado, 5);
+        const second = await request('/inventario?pagina=2&tamano=1&formula=todas');
+        assert.equal(second.data.medicamentos[0].reservado, 1);
+        const filtered = await request('/inventario?disponibilidad=agotados');
+        assert.equal(filtered.data.resumen.unidades, 4);
+        assert.deepEqual(filtered.data.medicamentos.map(med => [med.id, med.stock, med.reservado]), [[2, 0, 1]]);
+        await reservationDb.exec(`UPDATE dispensaciones_etapas SET estado='CANCELADA', preparadas='{}' WHERE solicitud_id=1`);
+        records[0].stock += 3;
+        records[1].stock += 1;
+        const refreshed = await request('/inventario');
+        assert.equal(refreshed.data.resumen.unidades, 8);
+        assert.deepEqual(refreshed.data.medicamentos.map(med => [med.id, med.stock, med.reservado]), [[1, 7, 2], [2, 1, 0], [3, 9, 0]]);
+    } finally {
+        await reservationDb.close();
+        reservationDb = null;
     }
 });
 test('búsqueda por nombre, principio activo, presentación y registro, combinada con disponibilidad y fórmula', async () => {
@@ -159,21 +199,25 @@ test('navegador: búsquedas, filtros, paginación, detalle, requisitos, recarga,
     try{
         await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.SALUDCLICK_API_URL=location.origin;sessionStorage.setItem('saludclick_token',${JSON.stringify(token())});sessionStorage.setItem('saludclick_user',JSON.stringify({id:30,rol:3,nombre:'Prueba aislada'}));`});
         await send('Page.navigate',{url:`${origin}/pages/farmacia-inventario.html`});
-        await until(()=>evaluate(`document.querySelectorAll('#farmaciaInventory tr').length===25`));
+        await until(()=>evaluate(`document.querySelectorAll('#farmaciaInventory tr').length===10`));
         assert.equal(await evaluate(`document.querySelectorAll('.farmacia-existencias img').length`),0);
+        assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-existencias-count]')].map(el => el.textContent)`), ['61', '550', '0', '2']);
+        assert.equal(await evaluate(`document.querySelector('#farmaciaInventory tr td:nth-child(3)').textContent`), '0');
         records[1].stock = 1; records[2].stock = 5;
         await filter('inventario','disponibilidad','bajos');
         await until(()=>evaluate(`document.querySelectorAll('#farmaciaInventory tr').length===2`));
-        assert.ok(await evaluate(`document.querySelector('[data-existencias-part="alerta-bajo"]').textContent.includes('2 medicamentos')`));
+        assert.equal(await evaluate(`document.querySelector('[data-existencias-count="bajos"]').textContent`), '2');
         assert.ok(await evaluate(`document.querySelector('#farmaciaInventory').textContent.includes('Stock bajo')`));
         await send('Page.reload');
         await until(()=>evaluate(`document.querySelector('[data-existencias-part="disponibilidad"]').value==='bajos' && document.querySelectorAll('#farmaciaInventory tr').length===2`));
         await click(sel('inventario')+' [data-existencias-part="limpiar"]');
-        await until(()=>evaluate(`document.querySelectorAll('#farmaciaInventory tr').length===25`));
+        await until(()=>evaluate(`document.querySelectorAll('#farmaciaInventory tr').length===10`));
         await click(sel('inventario')+' [data-existencias-part="siguiente"]');
         await until(()=>evaluate(`document.querySelector('#inventoryPage').textContent.includes('Página 2')`));
         await filter('inventario','disponibilidad','agotados');
         await until(()=>evaluate(`document.querySelectorAll('#farmaciaInventory tr').length===2`));
+        await click(sel('inventario')+' [data-existencias-part="excel"]');
+        await until(()=>evaluate(`document.querySelector('[data-existencias-part="excel-status"]').textContent.includes('Reporte Excel descargado')`));
         await click(sel('inventario')+' [data-medication-id="56"]');
         await until(()=>evaluate(`document.querySelector(${JSON.stringify(sel('inventario')+' [data-existencias-part="contenido"]')}).textContent.includes('Registro sanitario')`));
         await click(sel('inventario')+' [data-existencias-part="cerrar"]');
@@ -187,7 +231,7 @@ test('navegador: búsquedas, filtros, paginación, detalle, requisitos, recarga,
             assert.ok(await evaluate(`Array.from(document.querySelectorAll('.farmacia-existencias')).every(p=>p.getBoundingClientRect().right<=innerWidth+1&&p.scrollWidth<=p.clientWidth+1)`));
         }
         await send('Page.navigate',{url:`${origin}/pages/farmacia-inventario.html`});
-        await until(()=>evaluate(`document.querySelectorAll('#farmaciaInventory tr').length===25`));
+        await until(()=>evaluate(`document.querySelectorAll('#farmaciaInventory tr').length===10`));
         await filter('inventario','buscar','SIN_COINCIDENCIA');
         await until(()=>evaluate(`document.querySelector('#inventoryEmpty').textContent.includes('No se encontraron')`));
         failure=new Error('private isolated error');await click(sel('inventario')+' [data-existencias-part="actualizar"]');
@@ -196,7 +240,7 @@ test('navegador: búsquedas, filtros, paginación, detalle, requisitos, recarga,
         failure=null;await send('Page.reload');
         await until(()=>evaluate(`document.querySelector('#buscarFarmacia').value==='SIN_COINCIDENCIA' && document.querySelector('#inventoryEmpty').textContent.includes('No se encontraron')`));
         await click(sel('inventario')+' [data-existencias-part="limpiar"]');
-        await until(()=>evaluate(`document.querySelectorAll('#farmaciaInventory tr').length===25`));
+        await until(()=>evaluate(`document.querySelectorAll('#farmaciaInventory tr').length===10`));
         assert.deepEqual(browser.errores,[]);
     }finally{await browser.cerrar();}
 });

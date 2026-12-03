@@ -580,3 +580,30 @@ body:has(.vitalix-widget) { padding-bottom: calc(88px + env(safe-area-inset-bott
   .vitalix-launcher { right: 16px; }
   .vitalix-dialog { right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: calc(100vw - 16px); height: calc(100dvh - 24px - env(safe-area-inset-bottom, 0px)); max-height: calc(100dvh - 24px); }
 }
+
+/* Sesión visible y atención habilitada: Paciente en la página de VITALIX. */
+body:has(#logout:not([hidden])) main.vitalix-page:has(
+  button[title="PDF de hasta 5 MB"]:not(:disabled), [data-vitalix-message], .vitalix-identity-actions
+) {
+  width: calc(100% - clamp(1.5rem, 4vw, 4rem));
+  margin-block: clamp(.85rem, 2vw, 1.5rem) 2rem;
+
+  & .vitalix-heading { gap: .65rem; margin-bottom: .75rem; }
+  & .vitalix-brand-icon { width: 2.75rem; height: 2.75rem; border-radius: .75rem; font-size: 1.15rem; }
+  & .vitalix-heading h1 { font-size: clamp(1.45rem, 2.4vw, 1.95rem); }
+  & .vitalix-shell { min-height: 0; border-radius: .8rem; }
+  & .vitalix-menu { position: static; width: auto; align-items: stretch; gap: 0; padding: .8rem; }
+  & .vitalix-conversation { height: clamp(23rem, 68dvh, 40rem); padding: .8rem; }
+  & .vitalix-menu-heading { padding: 0 0 .6rem; }
+  & .vitalix-menu-options { gap: .35rem; }
+  & .vitalix-composer { gap: .4rem; }
+
+  @media (min-width: 821px) {
+    & .vitalix-shell { grid-template-columns: minmax(14rem, 19rem) minmax(0, 1fr); }
+  }
+  @media (max-width: 560px) {
+    & .vitalix-conversation { height: clamp(21rem, 60dvh, 32rem); padding: .6rem; }
+    & .vitalix-menu-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    & .vitalix-option { min-width: 0; gap: .35rem; padding: .45rem; }
+  }
+}

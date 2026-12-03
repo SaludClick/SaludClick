@@ -53,7 +53,8 @@ function createFixture() {
             const buscar = (url.searchParams.get('buscar') || '').toLocaleLowerCase();
             const items = fixture.inventory.filter(m => m.nombre.toLocaleLowerCase().includes(buscar));
             const pagina = Number(url.searchParams.get('pagina') || 1);
-            res.end(JSON.stringify({ok:true,resumen:{total:fixture.inventory.length,disponibles:26,agotados:1,inactivos:0,inconsistentes:0,desconocidos:0},medicamentos:items.slice((pagina-1)*25,pagina*25),paginacion:{pagina,tamano:25,total:items.length,paginas:Math.ceil(items.length/25)}}));
+            const tamano = Number(url.searchParams.get('tamano') || 25);
+            res.end(JSON.stringify({ok:true,resumen:{total:fixture.inventory.length,disponibles:26,agotados:1,inactivos:0,inconsistentes:0,desconocidos:0,bajos:0},medicamentos:items.slice((pagina-1)*tamano,pagina*tamano),paginacion:{pagina,tamano,total:items.length,paginas:Math.ceil(items.length/tamano)}}));
             return true;
         }
         if (!fixture.enabled || !url.pathname.startsWith('/api/farmacia/pedidos')) return false;
@@ -237,12 +238,12 @@ async function testInventory({ t, fixture, evaluate, go, click, until, send }) {
         try {
             await send('Emulation.setDeviceMetricsOverride', {width:1440,height:1000,deviceScaleFactor:1,mobile:false});
             await go('/pages/farmacia-inventario.html');
-            await until(() => evaluate('document.querySelectorAll("#farmaciaInventory tr").length === 25'));
+            await until(() => evaluate('document.querySelectorAll("#farmaciaInventory tr").length === 10'));
             assert.match(await evaluate('document.querySelector("#inventoryPage").textContent'), /27 registros/);
             assert.match(await evaluate('document.querySelector("#farmaciaInventory tr").textContent'), /0.*Agotado/);
             await capture(send,'inventario-escritorio');
             await click('#inventoryNext');
-            await until(() => evaluate('document.querySelectorAll("#farmaciaInventory tr").length === 2'));
+            await until(() => evaluate('document.querySelectorAll("#farmaciaInventory tr").length === 10 && document.querySelector("#inventoryPage").textContent.includes("Página 2")'));
             await evaluate(`document.querySelector('#buscarFarmacia').value='27';document.querySelector('#buscarInventario').requestSubmit();`);
             await until(() => evaluate('document.querySelectorAll("#farmaciaInventory tr").length === 1 && document.querySelector("#inventoryPage").textContent.includes("1 registros" )'));
             assert.match(await evaluate('document.querySelector("#farmaciaInventory").textContent'), /27/);
@@ -252,11 +253,11 @@ async function testInventory({ t, fixture, evaluate, go, click, until, send }) {
             assert.equal(await evaluate('document.querySelector("#buscarFarmacia").value'), '27');
             fixture.failInventory = false;
             await evaluate("document.querySelector('#buscarInventario').requestSubmit()");
-            await until(() => evaluate('document.querySelector("#inventoryEmpty").textContent === "Información actualizada."'));
+            await until(() => evaluate('document.querySelectorAll("#farmaciaInventory tr").length === 1 && document.querySelector("#inventoryEmpty").textContent === ""'));
             await evaluate(`document.querySelector('#buscarFarmacia').value='sin coincidencias';document.querySelector('#buscarInventario').requestSubmit();`);
             await until(() => evaluate('document.querySelector("#inventoryEmpty").textContent.includes("No se encontraron")'));
             await click('[data-existencias="inventario"] [data-existencias-part="limpiar"]');
-            await until(() => evaluate('document.querySelectorAll("#farmaciaInventory tr").length === 25'));
+            await until(() => evaluate('document.querySelectorAll("#farmaciaInventory tr").length === 10'));
             fixture.inventory[0].nombre = 'NombreLargo'.repeat(40);
             await send('Emulation.setDeviceMetricsOverride', {width:320,height:812,deviceScaleFactor:1,mobile:true});
             await click('#refreshFarmacia');

@@ -3,4 +3,34 @@ import FarmaciaLayout from '../../layouts/FarmaciaLayout.astro';
 import FarmaciaExistencias from '../../components/FarmaciaExistencias.astro';
 import FarmaciaMovimientosEstado from '../../components/FarmaciaMovimientosEstado.astro';
 ---
-<FarmaciaLayout modulo="inventario" titulo="Inventario" descripcion="Consulta de existencias registradas, sin modificar stock ni precios."><FarmaciaExistencias tipo="inventario" /><FarmaciaMovimientosEstado /></FarmaciaLayout>
+<FarmaciaLayout modulo="inventario" titulo="Inventario" descripcion="Consulta y descarga las existencias registradas.">
+  <FarmaciaExistencias tipo="inventario" />
+  <details class="inventory-scope">
+    <summary>Alcance y movimientos de inventario</summary>
+    <FarmaciaMovimientosEstado />
+  </details>
+</FarmaciaLayout>
+
+<style is:global>
+  #inventarioFarmacia .farmacia-existencias-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  #inventarioFarmacia .farmacia-existencias-stats article { border: 1px solid #d6e2dd; }
+  #inventarioFarmacia .farmacia-existencias-stats strong { color: #107555; font-variant-numeric: tabular-nums; }
+  #inventarioFarmacia .inventory-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem; }
+  #inventarioFarmacia .inventory-toolbar p { margin: 0; }
+  #inventarioFarmacia .farmacia-existencias-filters { align-items: end; }
+  #inventarioFarmacia .inventory-field { display: grid; gap: .35rem; }
+  #inventarioFarmacia .inventory-search { flex: 1 1 12rem; min-width: 0; }
+  #inventarioFarmacia .inventory-name { font-weight: 600; }
+  #inventarioFarmacia .inventory-meta { display: block; color: #42564b; margin-top: .25rem; }
+  #inventarioFarmacia .inventory-state { display: inline-block; border-radius: .5rem; padding: .2rem .5rem; background: #edf6f0; color: #173f2e; }
+  #inventarioFarmacia [data-stock-state="bajo"] { background: #faf0da; color: #694b13; }
+  #inventarioFarmacia [data-stock-state="AGOTADO"],
+  #inventarioFarmacia [data-stock-state="INCONSISTENTE"] { background: #f9ece8; color: #8a251a; }
+  #inventarioFarmacia .farmacia-existencias-table { min-width: 0; }
+  #farmaciaApp[data-farmacia-module="inventario"] .inventory-scope { margin-top: 1rem; }
+  @media (max-width: 620px) {
+    #inventarioFarmacia .farmacia-existencias-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #inventarioFarmacia .farmacia-existencias-filters { align-items: stretch; }
+    #inventarioFarmacia .inventory-search { flex-basis: auto; }
+  }
+</style>

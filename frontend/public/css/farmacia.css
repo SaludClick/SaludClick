@@ -12,7 +12,7 @@
 .farmacia-main a.farmacia-stat { color: #0F172A; padding: 1rem; background: #edf6f0; border: 1px solid #d6e2dd; border-radius: 10px; text-decoration: none; }
 .farmacia-main a.farmacia-stat:hover { background: #deeee4; }
 #farmaciaApp .admin-sidebar { overflow-y: auto; }
-#farmaciaApp .farmacia-pagination { position:static;inset:auto;width:auto;display:flex;flex-direction:row;flex-wrap:wrap;gap:.75rem;padding:0;margin:1rem 0;box-shadow:none;background:transparent;transform:none; }
+#farmaciaApp :is(.farmacia-pagination, .farmacia-notifications-pagination) { position:static;inset:auto;width:auto;display:flex;flex-direction:row;flex-wrap:wrap;gap:.75rem;padding:0;margin:1rem 0;box-shadow:none;background:transparent;transform:none; }
 #farmaciaApp #farmaciaMessage:not(:empty) { color:#174d36;background:#edf8f1;border:1px solid #b9ddc8; }
 #farmaciaApp .admin-page-heading { margin-top: 0; }
 #farmaciaUsuarios .farmacia-pagination { position: static; inset: auto; width: auto; display: flex; flex-direction: row; padding: 0; box-shadow: none; background: transparent; }
@@ -143,6 +143,161 @@ body.farmacia-dashboard-page { padding: 0; background: #F5F7F8; }
 }
 #farmaciaApp[data-farmacia-module="dashboard"] .admin-side-link.active i { color: inherit; }
 #farmaciaApp[data-farmacia-module="dashboard"] .admin-topbar .farmacia-notifications-bell { margin-left: auto; }
+
+#farmaciaApp {
+    --farmacia-gutter: clamp(.85rem, 1.65vw, 2rem);
+    --farmacia-space: clamp(.8rem, 1.2vw, 1.2rem);
+    --farmacia-radius: .75rem;
+    --farmacia-shadow: 0 2px 4px #0824420c;
+    --farmacia-control: 2.5rem;
+    font-family: "Segoe UI", system-ui, sans-serif;
+}
+#farmaciaApp:not([data-farmacia-module="dashboard"]) .farmacia-main {
+    width: 100%;
+    max-width: none;
+    padding: var(--farmacia-space) var(--farmacia-gutter) 2rem;
+}
+#farmaciaApp .admin-topbar {
+    min-height: 3.75rem;
+    gap: .65rem;
+    padding-inline: var(--farmacia-gutter);
+}
+#farmaciaApp .admin-topbar-copy { flex: 1; min-width: 0; gap: .15rem; }
+#farmaciaApp .admin-topbar-copy strong { overflow-wrap: anywhere; }
+#farmaciaApp .farmacia-notifications-bell { min-height: 2.5rem; padding: .35rem .5rem; }
+#farmaciaApp .admin-page-heading {
+    align-items: center;
+    justify-content: space-between;
+    gap: .6rem 1rem;
+    margin-bottom: var(--farmacia-space);
+    padding-block: .45rem .85rem;
+    border-bottom: 1px solid var(--admin-border);
+    text-align: start;
+}
+#farmaciaApp .admin-page-heading h1 {
+    margin-block: .15rem;
+    font-size: clamp(1.65rem, 2.1vw, 2.15rem);
+    line-height: 1.15;
+    letter-spacing: -.025em;
+}
+#farmaciaApp .admin-page-heading p { line-height: 1.4; }
+#farmaciaApp .farmacia-main > :is(#pedidosFarmacia, #farmaciaUsuarios, #inventarioFarmacia, #medicamentos, #notificacionesFarmacia, .perfil-card, section[aria-labelledby="farmaciaPasswordTitle"]) {
+    margin-top: var(--farmacia-space);
+    padding: var(--farmacia-space);
+    border-radius: var(--farmacia-radius);
+    box-shadow: var(--farmacia-shadow);
+}
+#farmaciaApp :is(#farmaciaUsuarios, #notificacionesFarmacia, .perfil-card, section[aria-labelledby="farmaciaPasswordTitle"]) h2 {
+    font-size: 1.1rem;
+    line-height: 1.25;
+}
+#farmaciaApp :is(#farmaciaUsuarios, #notificacionesFarmacia, .perfil-card, section[aria-labelledby="farmaciaPasswordTitle"]) p { margin-block: .35rem; }
+#farmaciaApp :is(.admin-refresh, #farmaciaUsuarios button, #inventarioFarmacia button, #medicamentos button, #notificacionesFarmacia button, #farmaciaPasswordForm button, .perfil-card button, #pedidosFarmacia > form button) {
+    min-height: var(--farmacia-control);
+    padding: .4rem .65rem;
+    font-size: .875rem;
+    line-height: 1.25;
+}
+#farmaciaApp :is(#farmaciaUsuariosFilter, #buscarInventario, #farmaciaNotificationsFilter, #farmaciaPasswordForm, .perfil-card, #pedidosFarmacia > form) :is(input:not([type="hidden"], [type="checkbox"]), select) {
+    min-height: var(--farmacia-control);
+    min-width: 0;
+    padding: .4rem .55rem;
+    font-size: .875rem;
+}
+#farmaciaApp :is(#farmaciaUsuariosFilter, #farmaciaNotificationsFilter, #pedidosFarmacia > form) {
+    align-items: end;
+    gap: .45rem .65rem;
+    margin-block: .65rem;
+}
+#farmaciaApp #farmaciaUsuariosFilter > div { flex: 1 1 22rem; }
+#farmaciaApp #pedidosFarmacia > form > label { flex: 1 1 15rem; min-width: 0; }
+#farmaciaApp #pedidosFarmacia > form > label input { width: 100%; }
+#farmaciaApp :is(#farmaciaUsuarios, #inventarioFarmacia, #medicamentos) .farmacia-table {
+    border: 1px solid #d6e2dd;
+    border-radius: .55rem;
+}
+#farmaciaApp :is(#farmaciaUsuarios, #inventarioFarmacia, #medicamentos) .farmacia-table :is(th, td) {
+    padding: .65rem clamp(.6rem, 1vw, .95rem);
+    vertical-align: middle;
+    line-height: 1.35;
+}
+#farmaciaApp :is(.farmacia-table, .farmacia-dashboard-table, .farmacia-order-items) th {
+    overflow-wrap: normal;
+    word-break: normal;
+    hyphens: none;
+    text-wrap: pretty;
+}
+#farmaciaApp :is(#farmaciaUsuarios, #inventarioFarmacia, #medicamentos) .farmacia-table th {
+    font-size: .82rem;
+    font-weight: 700;
+}
+#farmaciaApp :is(#farmaciaUsuarios, #inventarioFarmacia) .farmacia-table caption { padding: .55rem .65rem .2rem; }
+#farmaciaApp :is(#farmaciaUsuarios, #inventarioFarmacia, #medicamentos) .farmacia-table th { background: #edf6f0; }
+#farmaciaApp #inventarioFarmacia .farmacia-existencias-stats article { padding: .75rem; }
+#farmaciaApp #inventarioFarmacia .farmacia-existencias-stats strong { line-height: 1.15; }
+#farmaciaApp #buscarInventario {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto auto;
+    gap: .55rem .75rem;
+    align-items: end;
+}
+#farmaciaApp #buscarInventario :is(input, select) { width: 100%; }
+#farmaciaApp #inventarioFarmacia .inventory-toolbar {
+    padding-block-end: .65rem;
+    border-bottom: 1px solid var(--theme-border, #d6e2dd);
+}
+#farmaciaApp #inventarioFarmacia .farmacia-existencias-stats { gap: .65rem; }
+#farmaciaApp #pedidosFarmacia .farmacia-orders-stats { gap: .55rem; margin-top: .65rem; }
+#farmaciaApp #pedidosFarmacia .farmacia-orders-stats article { gap: .15rem; padding: .65rem; }
+#farmaciaApp #pedidosFarmacia .farmacia-orders-stats strong { line-height: 1.2; }
+#farmaciaApp .farmacia-notification { padding: .65rem .75rem; }
+#farmaciaApp .farmacia-notification-meta { gap: .35rem .65rem; margin: .25rem 0; }
+#farmaciaApp #notificacionesFarmacia .farmacia-notifications-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+    align-items: start;
+    gap: .7rem;
+}
+#farmaciaApp #notificacionesFarmacia .farmacia-notification {
+    border-radius: .55rem;
+    box-shadow: var(--farmacia-shadow);
+}
+#farmaciaApp #notificacionesFarmacia .farmacia-notification h3 { margin: 0 0 .25rem; font-size: 1rem; }
+#farmaciaApp #farmaciaPasswordForm, #farmaciaApp .perfil-card .perfil-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .6rem .85rem;
+}
+#farmaciaApp #farmaciaPasswordForm > :not(label) { grid-column: 1 / -1; }
+#farmaciaApp #farmaciaPasswordForm > button { justify-self: start; }
+@media (min-width: 1050px) {
+    #farmaciaApp[data-farmacia-module="perfil"] #farmaciaMain {
+        display: grid;
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+        align-items: start;
+        gap: var(--farmacia-space);
+    }
+    #farmaciaApp[data-farmacia-module="perfil"] #farmaciaMain > :is(.admin-page-heading, #farmaciaMessage, #farmaciaLinkedEps) {
+        grid-column: 1 / -1;
+        margin-block: 0;
+    }
+    #farmaciaApp[data-farmacia-module="perfil"] #farmaciaMain > section { margin-top: 0; }
+    #farmaciaApp #farmaciaUsuarios .farmacia-existencias-table { min-width: 54rem; }
+    #farmaciaApp #medicamentos .farmacia-existencias-table { min-width: 47rem; }
+    #farmaciaApp #farmaciaUsuariosFilter .usuarios-filter-fields { width: auto; }
+    #farmaciaApp #farmaciaNotificationsFilter { justify-content: flex-start; }
+}
+@media (max-width: 900px) {
+    #farmaciaApp :is(#farmaciaUsuarios, #inventarioFarmacia, #medicamentos) .farmacia-table { border: 0; }
+    #farmaciaApp :is(#farmaciaUsuarios, #inventarioFarmacia, #medicamentos) .farmacia-table td::before { overflow-wrap: normal; }
+}
+@media (max-width: 620px) {
+    #farmaciaApp { --farmacia-control: 2.75rem; }
+    #farmaciaApp :is(#farmaciaUsuariosFilter, #farmaciaNotificationsFilter, #pedidosFarmacia > form) { align-items: stretch; }
+    #farmaciaApp #farmaciaUsuariosFilter > div, #farmaciaApp #pedidosFarmacia > form > label { flex-basis: auto; }
+    #farmaciaApp :is(#farmaciaPasswordForm, .perfil-card .perfil-grid) { grid-template-columns: minmax(0, 1fr); }
+    #farmaciaApp #buscarInventario { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #farmaciaApp #buscarInventario .inventory-search { grid-column: 1 / -1; }
+}
 #farmaciaApp[data-farmacia-module="dashboard"] .admin-topbar { min-height: 64px; }
 #farmaciaApp[data-farmacia-module="dashboard"] .farmacia-main {
     max-width: 1500px;

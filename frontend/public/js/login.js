@@ -97,20 +97,18 @@ function cargarRecaptcha() {
 // GUARDAR SESIÓN Y REDIRIGIR
 // ==========================================
 
-async function iniciarSesion(
-    resultado,
-    recordar = true,
-    continuarAccion = false
-) {
+async function iniciarSesion(resultado, recordar = true) {
     setSession(
         resultado.token,
         resultado.usuario,
         recordar
     );
 
-    alert(rolUsuario(resultado.usuario) === ROLES.EPS
-        ? "Bienvenido, IPS"
-        : `¡Bienvenido, ${resultado.usuario.nombre || "Usuario"}!`);
+    const destino = consumirDestinoPendiente();
+    if (destino) {
+        window.location.replace(destino);
+        return;
+    }
 
     let inicio = paginaInicio(resultado.usuario);
     if (rolUsuario(resultado.usuario) === ROLES.EPS) {
@@ -124,9 +122,7 @@ async function iniciarSesion(
             // El acceso histórico conserva su propio control de membresía.
         }
     }
-    const rutaDestino = continuarAccion ? consumirDestinoPendiente(inicio) : inicio;
-
-    window.location.href = rutaDestino;
+    window.location.replace(inicio);
 }
 
 // ==========================================
@@ -198,7 +194,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 ? recordarInput.checked
                 : true;
 
-            await iniciarSesion(resultado, recordar, true);
+            await iniciarSesion(resultado, recordar);
 
         } catch (error) {
             reiniciarRecaptcha();
@@ -275,7 +271,7 @@ window.handleGoogleCredentialResponse = async function (response) {
             return;
         }
 
-        await iniciarSesion(resultado, true, true);
+        await iniciarSesion(resultado);
 
     } catch (error) {
         reiniciarRecaptcha();

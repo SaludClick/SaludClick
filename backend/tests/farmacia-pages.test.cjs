@@ -8,6 +8,7 @@ const http = require('node:http');
 const modules = ['dashboard','usuarios','solicitudes','inventario','medicamentos','notificaciones','perfil'];
 const names = ['Dashboard','Solicitudes','Usuarios','Inventario','Medicamentos','Notificaciones','Perfil'];
 const route = module => '/pages/farmacia' + (module === 'dashboard' ? '' : '-' + module) + '.html';
+const historyRoutes = ['/api/dispensacion/entregas', '/api/dispensacion/evidencias-sin-pedido'];
 
 test('menú y dashboard no enlazan módulos retirados; las URL antiguas no contienen paneles', () => {
     const read = file => fs.readFileSync(path.resolve(__dirname, '../../frontend', file), 'utf8');
@@ -55,6 +56,12 @@ test('navegador: siete pantallas independientes, permisos, módulos aislados, ll
             if (url.pathname === '/api/farmacia/dashboard/usuarios-vinculados') return send({ok:true,total:0});
             if (url.pathname === '/api/farmacia/medicamentos/permisos') return send({ok:true,puedeCrear:false,ambitos:[],categorias:[]});
             if (url.pathname === '/api/farmacia/eps') return send({ ok: true, vinculacion });
+            if (access !== 200 && historyRoutes.includes(url.pathname)) {
+                res.statusCode = access;
+                return send({ ok: false, mensaje: 'Acceso no vigente.' });
+            }
+            if (url.pathname === '/api/dispensacion/entregas') return send({ ok: true, datos: { total: 0, coincidencias: 0, entregas: [] } });
+            if (url.pathname === '/api/dispensacion/evidencias-sin-pedido') return send({ ok: true, datos: { total: 0, evidencias: [] } });
             if (url.pathname === '/api/farmacia/usuarios') return send({ ok: true, vinculacion, pacientes: [], totalActivos: 0, paginacion: { pagina: 1, tamano: 25, total: 0, paginas: 0 } });
             if (url.pathname === '/api/farmacia/verificar-acceso') { res.statusCode = access; return send({ ok: access === 200, mensaje: 'Acceso no vigente.' }); }
             if (url.pathname === '/api/farmacia/pedidos') {
@@ -88,7 +95,10 @@ test('navegador: siete pantallas independientes, permisos, módulos aislados, ll
             await send('Page.navigate', { url: origin + route(module) });
             await until(() => evaluate('document.querySelector("#farmaciaApp")?.dataset.authorized === "true"'));
             if (module === 'dashboard') await until(() => evaluate('document.querySelector("#farmaciaDashboardOrdersStatus").textContent.includes("actualizados")'));
-            if (module === 'solicitudes') await until(() => evaluate('document.querySelector("#farmaciaOrders").getAttribute("aria-busy") === "false"'));
+            if (module === 'solicitudes') {
+                await until(() => evaluate('document.querySelector("#farmaciaOrders").getAttribute("aria-busy") === "false"'));
+                await until(() => evaluate('document.querySelector("[data-entregas-estado]").textContent === "No se encontraron entregas."'));
+            }
             if (['inventario','medicamentos'].includes(module)) await until(() => evaluate('document.querySelector("tbody").getAttribute("aria-busy") === "false"'));
             if (module === 'perfil') await until(() => evaluate('document.querySelector("#nombre").value === "Farmacia Prueba"'));
             if (module === 'notificaciones') await until(() => evaluate('document.querySelector("#farmaciaNotificationsStatus").getAttribute("role") === "alert"'));
@@ -107,7 +117,7 @@ test('navegador: siete pantallas independientes, permisos, módulos aislados, ll
             const expected = ['/api/farmacia/verificar-acceso'];
             if (module !== 'medicamentos') expected.push(module === 'usuarios' ? '/api/farmacia/usuarios' : '/api/farmacia/eps');
             if (module === 'dashboard') expected.push('/api/farmacia/dashboard/estadisticas','/api/farmacia/dashboard/usuarios-vinculados');
-            if (module === 'solicitudes') expected.push('/api/farmacia/pedidos');
+            if (module === 'solicitudes') expected.push('/api/farmacia/pedidos', ...historyRoutes);
             if (['inventario','medicamentos','notificaciones'].includes(module)) expected.push('/api/farmacia/' + module);
             if (module === 'medicamentos') expected.push('/api/farmacia/medicamentos/permisos');
             if (module === 'perfil') expected.push('/api/auth/profile');
@@ -149,7 +159,7 @@ test('navegador: siete pantallas independientes, permisos, módulos aislados, ll
         for (const width of [1440,390]) {
             await send('Emulation.setDeviceMetricsOverride', { width, height:900, deviceScaleFactor:1, mobile:width<600 });
             assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'));
-            assert.equal(await evaluate('getComputedStyle(document.querySelector(".farmacia-dashboard-overview")).gridTemplateColumns.split(" ").length'), width === 1440 ? 2 : 1);
+            assert.equal(await evaluate('getComputedStyle(document.querySelector(".sc-farmacia-charts")).gridTemplateColumns.split(" ").length'), width === 1440 ? 2 : 1);
             assert.equal(await evaluate('document.querySelector("#farmaciaApp").getBoundingClientRect().top'), 0);
             if (width === 390) assert.ok(await evaluate('(()=>{const table=document.querySelector("#farmaciaDashboardDestacados");return table.scrollWidth>table.clientWidth;})()'));
         }
@@ -187,7 +197,12 @@ test('navegador: siete pantallas independientes, permisos, módulos aislados, ll
             await send('Page.navigate', { url: origin + route(module) });
             await until(() => evaluate('document.querySelector("#farmaciaAccessStatus")?.getAttribute("role") === "alert"'));
             assert.equal(await evaluate('document.querySelector("#farmaciaMain").hidden'), true);
-            assert.deepEqual(calls.slice(before), ['/api/farmacia/verificar-acceso']);
+            const expected = ['/api/farmacia/verificar-acceso'];
+            if (module === 'solicitudes') {
+                await until(() => evaluate('document.querySelector("[data-entregas-estado]").textContent === "Acceso no vigente."'));
+                expected.push(...historyRoutes);
+            }
+            assert.deepEqual(calls.slice(before).map(url => url.split('?')[0]).sort(), expected.sort());
         }
         assert.equal(calls.some(url => /\/admin\/|\/formulas/.test(url)), false);
         assert.deepEqual(browser.errores, []);

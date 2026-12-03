@@ -31,18 +31,38 @@ async function listar(options, catalogo = false) {
         const baseWhere=whereFor(bajosCatalogo&&options.disponibilidad==='bajos'?{...options,disponibilidad:'todas'}:options);
         const where=bajosCatalogo&&options.disponibilidad==='bajos'
             ?{...baseWhere,id:{in:bajosCatalogo.map(row=>row.id)}}:baseWhere;
-        const [medicamentos, total, totalCatalogo, disponibles, agotados, inactivos, inconsistentes, desconocidos, bajos] = await Promise.all([
+        const [medicamentos, total, totalCatalogo, disponibles, agotados, inactivos, inconsistentes, desconocidos, bajos, saldo] = await Promise.all([
             tx.medicamento.findMany({ where, skip: options.skip, take: options.take, orderBy: [{ nombre: 'asc' }, { id: 'asc' }], select: catalogo ? catalogoSelect : baseSelect }),
             tx.medicamento.count({ where }), tx.medicamento.count(),
             ...['disponibles', 'agotados', 'inactivos', 'inconsistentes', 'desconocidos'].map(key => tx.medicamento.count({ where: DISPONIBILIDAD[key] })),
-            bajosCatalogo?.length??tx.medicamento.count({ where: DISPONIBILIDAD.bajos })
+            bajosCatalogo?.length??tx.medicamento.count({ where: DISPONIBILIDAD.bajos }),
+            catalogo ? null : tx.medicamento.aggregate({ where: DISPONIBILIDAD.disponibles, _sum: { stock: true } })
         ]);
         if(catalogo&&medicamentos.length){
             const minimos=await minimosDe(tx,medicamentos.map(med=>med.id));
             for(const med of medicamentos)med.stock_minimo=minimos.get(med.id)??0;
         }
-        return { medicamentos, total, resumen: { total: totalCatalogo, disponibles, agotados, inactivos, inconsistentes, desconocidos, bajos } };
+        const resumen = { total: totalCatalogo, disponibles, agotados, inactivos, inconsistentes, desconocidos, bajos };
+        if (!catalogo) {
+            // PREPARAR ya descuenta estas reservas del stock global.
+            resumen.unidades = saldo._sum.stock ?? 0;
+            if (medicamentos.length) {
+                const reservas = await reservasGlobales(tx, medicamentos.map(med => med.id));
+                for (const med of medicamentos) med.reservado = reservas.get(String(med.id)) ?? 0;
+            }
+        }
+        return { medicamentos, total, resumen };
     }, { isolationLevel: 'RepeatableRead' });
+}
+async function reservasGlobales(tx, ids) {
+    const rows = await tx.$queryRawUnsafe(`SELECT item.key AS medicamento_id, sum(item.value::bigint) AS reservado
+        FROM dispensaciones_etapas etapa
+        CROSS JOIN LATERAL jsonb_each_text(etapa.preparadas) AS item
+        WHERE etapa.estado IN ('PREPARADA', 'EN_REPARTO')
+          AND item.key IN (SELECT jsonb_array_elements_text($1::jsonb))
+          AND NOT EXISTS (SELECT 1 FROM farmacia_stock_eventos evento WHERE evento.solicitud_id = etapa.solicitud_id)
+        GROUP BY item.key`, JSON.stringify(ids));
+    return new Map(rows.map(row => [row.medicamento_id, Number(row.reservado)]));
 }
 async function minimosDe(tx,ids){
     const rows=await tx.$queryRawUnsafe(`SELECT id, COALESCE((to_jsonb(m)->>'stock_minimo')::int,0) AS stock_minimo

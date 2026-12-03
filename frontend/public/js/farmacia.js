@@ -25,13 +25,13 @@ if (checkAuthGuard()) document.addEventListener('DOMContentLoaded', async () => 
     const access = document.getElementById('farmaciaAccessStatus');
     try { const accessInfo=await apiFetch('/api/farmacia/verificar-acceso'); app.dataset.operacion=String(accessInfo.operacionHabilitada===true);app.dataset.solicitudes=String(accessInfo.solicitudesHabilitadas===true||accessInfo.operacionHabilitada===true);app.dataset.notificaciones=String(accessInfo.notificacionesHabilitadas===true);app.dataset.inventarioPropio=String(accessInfo.inventarioPropioHabilitado===true); }
     catch (error) {
+        access.hidden = false;
         access.textContent = error.message || 'No se pudo verificar el acceso a Farmacia.';
         access.setAttribute('role', 'alert');
         const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Reintentar acceso';
         retry.addEventListener('click', () => location.reload()); access.append(' ', retry);
         return;
     }
-    access.hidden = true;
     document.getElementById('farmaciaMain').hidden = false;
     app.dataset.authorized = 'true';
     const module = app.dataset.farmaciaModule;

@@ -82,3 +82,36 @@
 }
 
 .patient-dashboard .role-hero-action { white-space: normal; }
+
+body.patient-dashboard { padding-top: 0; font-family: "Segoe UI", system-ui, sans-serif; }
+.patient-dashboard .ad-main {
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+    padding: clamp(.8rem, 1.5vw, 1.5rem) clamp(.8rem, 1.8vw, 2rem) 2rem;
+}
+.patient-dashboard #roleSidebar nav a { display: flex; align-items: center; padding: .55rem .7rem; }
+.patient-dashboard .ad-main > :is(.role-hero, section.ad-card) {
+    margin-block: .85rem;
+    padding: clamp(.85rem, 1.6vw, 1.4rem);
+}
+.patient-dashboard .role-hero .role-hero-icon { font-size: clamp(2rem, 5vw, 4.5rem); }
+.patient-dashboard .dashboard-stats {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .65rem;
+}
+.patient-dashboard .dashboard-stats .ad-stat { margin: 0; padding: .75rem; }
+.patient-dashboard .dashboard-stats .ad-stat strong { font-variant-numeric: tabular-nums; }
+.patient-dashboard #seguimiento .role-progress { gap: .5rem; margin-block: .65rem; }
+.patient-dashboard #seguimiento .role-progress li { overflow-wrap: normal; text-wrap: pretty; }
+.patient-dashboard .patient-catalog-header { padding: clamp(.9rem, 1.6vw, 1.4rem); }
+.patient-dashboard .patient-catalog-search { max-width: none; }
+.patient-dashboard .patient-catalog-grid { gap: .7rem; }
+.patient-dashboard .patient-catalog-grid article { border-radius: .75rem; box-shadow: 0 2px 8px #173b3106; }
+.patient-dashboard .patient-catalog-grid article > div { padding: .75rem; }
+.patient-dashboard .patient-catalog-grid img { height: 7.5rem; }
+@media (max-width: 520px) {
+    .patient-dashboard .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .patient-dashboard .dashboard-stats .ad-stat { min-width: 0; gap: .35rem; }
+}

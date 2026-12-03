@@ -3,41 +3,46 @@ const { tipo = 'inventario' } = Astro.props;
 const catalogo = tipo === 'catalogo';
 const prefijo = catalogo ? 'catalogoFarmacia' : 'inventarioFarmacia';
 ---
-<section id={catalogo ? 'medicamentos' : 'inventarioFarmacia'} class="farmacia-existencias" data-existencias={tipo} aria-labelledby={catalogo ? "farmaciaMedicamentosTitle" : `${prefijo}Title`} tabindex="-1">
+<section id={catalogo ? 'medicamentos' : 'inventarioFarmacia'} class="farmacia-existencias" data-existencias={tipo} aria-labelledby={catalogo ? "farmaciaMedicamentosTitle" : undefined} aria-label={catalogo ? undefined : 'Existencias de inventario'} tabindex="-1">
   {catalogo ? <slot /> : <>
-  <h2 id={`${prefijo}Title`}>Consulta de inventario</h2>
-  <p>Consulta de solo lectura y exportación a Excel. La disponibilidad de existencias no autoriza una dispensación.</p>
-  <p data-existencias-part="alcance">Saldo del catálogo global: no acredita titularidad ni existencias físicas de tu farmacia.</p>
-  <p>Stock bajo: aviso orientativo entre 1 y 5 unidades disponibles; no es un mínimo configurado. Lotes y vencimientos no están registrados.</p>
-  <p data-existencias-part="alerta-bajo" role="status" aria-live="polite"></p>
-  <div class="farmacia-export"><button type="button" data-existencias-part="excel"><i class="fa-solid fa-file-excel" aria-hidden="true"></i> DESCARGAR REPORTE EXCEL</button><p data-existencias-part="excel-status" role="status" aria-live="polite">Exporta todos los resultados de los filtros aplicados. Alcance: catálogo global.</p></div>
+  <div class="inventory-toolbar">
+    <p class="farmacia-existencias-note" data-existencias-part="alcance">Catálogo global · Sin titularidad verificada</p>
+    <button type="button" data-existencias-part="excel"><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Descargar Excel</button>
+  </div>
+  <p data-existencias-part="excel-status" role="status" aria-live="polite" hidden></p>
   <div class="farmacia-existencias-stats" aria-label="Indicadores de existencias">
-    <article><strong data-existencias-count="total">—</strong><span>Medicamentos registrados</span></article>
-    <article><strong data-existencias-count="disponibles">—</strong><span>Con existencias disponibles</span></article>
+    <article><strong data-existencias-count="total">—</strong><span>Medicamentos</span></article>
+    <article><strong data-existencias-count="unidades">—</strong><span>Unidades disponibles</span><small data-existencias-part="unidades-nota" hidden>Total no informado</small></article>
+    <article><strong data-existencias-count="bajos">—</strong><span>Stock bajo</span></article>
     <article><strong data-existencias-count="agotados">—</strong><span>Agotados</span></article>
   </div>
-  <p class="farmacia-existencias-note" data-existencias-part="nota">Indicadores de todo el catálogo, independientes de los filtros. Disponible significa estado disponible y stock mayor que cero.</p>
   <p data-existencias-part="integridad" role="status"></p>
   <form id="buscarInventario" data-existencias-part="form" class="farmacia-existencias-filters">
-    <label for="buscarFarmacia">Buscar medicamento</label>
-    <input id="buscarFarmacia" data-existencias-part="buscar" type="search" maxlength="150" placeholder="Nombre, principio activo, presentación o registro" />
+    <div class="inventory-field inventory-search">
+      <label for="buscarFarmacia">Medicamento</label>
+      <input id="buscarFarmacia" data-existencias-part="buscar" type="search" maxlength="150" placeholder="Buscar por nombre" />
+    </div>
+    <div class="inventory-field">
     <label for={`${prefijo}Disponibilidad`}>Disponibilidad</label>
     <select id={`${prefijo}Disponibilidad`} data-existencias-part="disponibilidad">
       <option value="todas">Todas</option><option value="disponibles">Disponibles</option><option value="bajos">Stock bajo (1-5)</option><option value="agotados">Agotados</option><option value="inactivos">Inactivos</option><option value="inconsistentes">Inconsistencias</option><option value="desconocidos">Estado desconocido</option>
     </select>
+    </div>
+    <div class="inventory-field">
     <label for={`${prefijo}Formula`}>Fórmula</label>
     <select id={`${prefijo}Formula`} data-existencias-part="formula">
       <option value="todas">Todos los requisitos</option><option value="requiere">Requiere fórmula</option><option value="no-requiere">No requiere fórmula</option><option value="desconocido">Requisito desconocido</option>
     </select>
-    <button type="submit" data-existencias-part="actualizar">Buscar / actualizar</button>
-    <button type="button" data-existencias-part="limpiar">Limpiar filtros</button>
+    </div>
+    <button type="submit" data-existencias-part="actualizar">Buscar</button>
+    <button type="button" data-existencias-part="limpiar">Limpiar</button>
   </form>
   </>}
   <p id={catalogo ? 'catalogoFarmaciaEstado' : 'inventoryEmpty'} data-existencias-part="estado" role="status" aria-live="polite">Cargando información…</p>
   <div class="farmacia-table">
     <table class="farmacia-existencias-table">
       <caption class:list={{"farmacia-catalogo-caption": catalogo}}>{catalogo ? 'Catálogo de medicamentos' : 'Existencias registradas'}</caption>
-      <thead><tr>{(catalogo ? ['Fotografía y nombre', 'Presentación', 'Cantidad disponible', 'Stock mínimo', 'Publicación', 'Disponibilidad', 'Acciones'] : ['Código', 'Medicamento', 'Descripción', 'Presentación', 'Cantidad disponible', 'Unidades entregadas', 'Estado de existencias', 'Detalle']).map(titulo => <th scope="col">{titulo}</th>)}</tr></thead>
+      <thead><tr>{(catalogo ? ['Fotografía y nombre', 'Presentación', 'Cantidad disponible', 'Stock mínimo', 'Publicación', 'Disponibilidad', 'Acciones'] : ['Medicamento', 'Disponibles', 'Reservadas', 'Estado', 'Detalle']).map(titulo => <th scope="col">{titulo}</th>)}</tr></thead>
       <tbody id={catalogo ? 'farmaciaMedicamentos' : 'farmaciaInventory'} data-existencias-part="lista" aria-busy="true"></tbody>
     </table>
   </div>

@@ -26,13 +26,11 @@ export function validarDestino(destino) {
     return null;
 }
 
-export function consumirDestinoPendiente(destinoPorDefecto = "/pages/dashboard.html") {
+export function consumirDestinoPendiente() {
     const destino = validarDestino(sessionStorage.getItem(DESTINO_KEY));
     sessionStorage.removeItem(DESTINO_KEY);
     const usuario = getCurrentUser();
-    if(destino && puedeAcceder(destino, usuario)) return destino;
-    const fallback=validarDestino(destinoPorDefecto);
-    return fallback && puedeAcceder(fallback,usuario) ? fallback : paginaInicio(usuario);
+    return destino && puedeAcceder(destino, usuario) ? destino : null;
 }
 
 export function requerirSesion(destino) {
@@ -129,6 +127,7 @@ export const initAuth = () => {
 document.addEventListener('DOMContentLoaded', () => {
     if (!isAuthenticated()) return;
     const usuario = getCurrentUser();
+    const anticipar = HTMLScriptElement.supports?.('speculationrules');
     for (const link of document.querySelectorAll('nav a[href], #sidebar a[href], .logo[href]')) {
         const url = new URL(link.href, window.location.origin);
         if (url.origin !== window.location.origin) continue;
@@ -137,5 +136,20 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (PAGINAS_PRIVADAS.has(url.pathname)) {
             link.hidden = !puedeAcceder(url.pathname, usuario);
         }
+        if (anticipar && !link.hidden && !url.search && !url.hash) {
+            const destino = new URL(link.href);
+            if (destino.pathname !== location.pathname && PAGINAS_PRIVADAS.has(destino.pathname)) {
+                link.setAttribute('data-saludclick-prefetch', '');
+            }
+        }
+    }
+    if (anticipar && document.querySelector('[data-saludclick-prefetch]')) {
+        const rules = document.createElement('script');
+        rules.type = 'speculationrules';
+        rules.textContent = JSON.stringify({ prefetch: [{
+            where: { selector_matches: 'a[data-saludclick-prefetch]' },
+            eagerness: 'moderate'
+        }] });
+        document.head.append(rules);
     }
 });

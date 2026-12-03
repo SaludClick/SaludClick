@@ -22,6 +22,8 @@ export async function initFarmaciaCatalogo() {
     const preview = get('farmaciaImagenPreview');
     const imageStatus = get('farmaciaImagenStatus');
     const field = name => form.elements.namedItem(name);
+    const inventarioPropio = get('farmaciaApp').dataset.inventarioPropio === 'true';
+    field('stock').disabled = inventarioPropio;
     const inputs = ['nombre', 'descripcion', 'presentacion', 'categoria_id', 'stock', 'stock_minimo'];
     let rights = { puedeCrear: false, ambitos: [], categorias: [] };
     let editing = null;
@@ -76,7 +78,7 @@ export async function initFarmaciaCatalogo() {
 
     function open(med = null, scope = null) {
         form.reset();
-        show('');
+        show(inventarioPropio ? 'La cantidad se gestiona desde Inventario propio.' : '');
         const originalImage = med?.imagen || '';
         editing = med ? { id: med.id, version: scope.version, originalImage,
             stock: med.stock, minimo: med.stock_minimo ?? 0 } : null;
@@ -163,14 +165,13 @@ export async function initFarmaciaCatalogo() {
         const minimo = field('stock_minimo').valueAsNumber;
         if (editing) {
             body.version = editing.version;
-            if (stock !== editing.stock) {
-                body.stock = stock;
-                body.stockEsperado = editing.stock;
-            }
             if (minimo !== editing.minimo) body.stock_minimo = minimo;
         } else {
-            body.stock = stock;
             body.stock_minimo = minimo;
+        }
+        if (!inventarioPropio && (!editing || stock !== editing.stock)) {
+            body.stock = stock;
+            if (editing) body.stockEsperado = editing.stock;
         }
         try {
             const file = field('foto').files[0];

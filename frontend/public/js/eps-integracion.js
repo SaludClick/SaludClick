@@ -173,8 +173,8 @@ export function mountIntegration(root) {
       ['nombre', 'Nombre IPS', 'text', row?.nombre],
       ['nit', 'NIT', 'text', row?.nit, false],
       ['correo', 'Correo', 'email', row?.correo, false],
-      ['telefono', 'Telefono', 'tel', row?.telefono, false],
-      ['direccion', 'Direccion', 'text', row?.direccion, false],
+      ['telefono', 'Teléfono', 'tel', row?.telefono, false],
+      ['direccion', 'Dirección', 'text', row?.direccion, false],
       ['ciudad', 'Ciudad', 'text', row?.ciudad],
       ...(row ? [['activa', 'Estado', yesNo, String(row.activa)]] : []),
     ];
@@ -191,14 +191,14 @@ export function mountIntegration(root) {
     g.append(button('Registrar entidad IPS', () => entityForm()));
     const list = node('div');
     g.append(list);
-    await rows(list, '/admin/eps', ['IPS', 'Estado', 'Accesos / farmacias', 'Gestion'], (r) => {
+    await rows(list, '/admin/eps', ['IPS', 'Estado', 'Accesos / farmacias', 'Gestión'], (r) => {
       const actions = node('div', undefined, 'ad-actions');
       actions.append(
         button('Editar', () => entityForm(r)),
-        button('Supervision', async () => {
+        button('Supervisión', async () => {
           const detail = await request('/admin/eps/' + encodeURIComponent(r.id) + '/resumen');
           const d = node('dialog');
-          d.append(node('h2', 'Supervision de ' + r.nombre));
+          d.append(node('h2', 'Supervisión de ' + r.nombre));
           for (const [key, value] of Object.entries(detail.estadisticas))
             d.append(node('p', key + ': ' + value));
           for (const x of detail.accesos)
@@ -209,7 +209,7 @@ export function mountIntegration(root) {
             d.append(
               node(
                 'p',
-                'Convenio #' + x.id + ' / Farmacia #' + x.farmacia_id + ' / version ' + x.version,
+                'Convenio #' + x.id + ' / Farmacia #' + x.farmacia_id + ' / versión ' + x.version,
               ),
             );
           const meta = node('div');
@@ -223,7 +223,7 @@ export function mountIntegration(root) {
           await rows(
             meta,
             '/admin/eps/' + encodeURIComponent(r.id) + '/autorizaciones',
-            ['Autorizacion', 'Estado', 'Responsable'],
+            ['Autorización', 'Estado', 'Responsable'],
             (a) => ['#' + a.id, a.estado, '#' + a.responsable_id],
           );
         }),
@@ -261,7 +261,7 @@ export function mountIntegration(root) {
             [
               ['farmacia_id', 'ID de cuenta de farmacia', 'number'],
               ['activa', 'Convenio', yesNo, 'true'],
-              ['version', 'Version actual si existe', 'number', '', false],
+              ['version', 'Versión actual si existe', 'number', '', false],
             ],
             (d) =>
               request('/admin/eps/' + encodeURIComponent(r.id) + '/farmacia', {
@@ -418,13 +418,13 @@ export function mountIntegration(root) {
     g.append(node('p', 'Pendientes: ' + result.paginacion.total));
     const list = node('div');
     g.append(list);
-    await rows(list, '/notificaciones', ['Aviso', 'Fecha', 'Estado', 'Accion'], (r) => [
+    await rows(list, '/notificaciones', ['Aviso', 'Fecha', 'Estado', role === 1 ? 'Acción' : 'Accion'], (r) => [
       r.titulo,
       new Date(r.created_at).toLocaleString('es-CO'),
-      r.leida_at ? 'Leida' : 'Pendiente',
+      r.leida_at ? (role === 1 ? 'Leída' : 'Leida') : 'Pendiente',
       r.leida_at
         ? ''
-        : button('Marcar leida', async () => {
+        : button(role === 1 ? 'Marcar leída' : 'Marcar leida', async () => {
             await request('/notificaciones/' + r.id + '/leida', {}, 'PATCH');
             await load();
           }),
@@ -442,7 +442,7 @@ export function mountIntegration(root) {
       if (role === 1) await admin();
       if (role === 2) await patient();
       if (role === 3) await pharmacy();
-      message.textContent = 'Datos de integracion actualizados.';
+      message.textContent = role === 1 ? 'Datos de integración actualizados.' : 'Datos de integracion actualizados.';
       message.setAttribute('role', 'status');
     } catch (e) {
       fail(e);
@@ -451,9 +451,9 @@ export function mountIntegration(root) {
       panel.setAttribute('aria-busy', 'false');
     }
   }
-  const open = button('Abrir integracion IPS', async () => {
+  const open = button(role === 1 ? 'Abrir integración IPS' : 'Abrir integracion IPS', async () => {
     opened = true;
-    open.textContent = 'Actualizar integracion IPS';
+    open.textContent = role === 1 ? 'Actualizar integración IPS' : 'Actualizar integracion IPS';
     await load();
     timer ??= setInterval(async () => {
       if (

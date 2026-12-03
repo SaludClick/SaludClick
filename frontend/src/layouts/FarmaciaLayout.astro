@@ -35,7 +35,7 @@ const enlaces = [
         <a class="farmacia-notifications-bell" id="farmaciaNotificationsBell" href="/pages/farmacia-notificaciones.html" aria-label="Notificaciones de farmacia. Contador no disponible."><i class="fa-solid fa-bell" aria-hidden="true"></i><span id="farmaciaNotificationsBadge" aria-hidden="true">—</span></a>
         {dashboard && <a class="farmacia-dashboard-profile" href="/pages/farmacia-perfil.html" aria-label="Perfil de Farmacia"><span class="farmacia-dashboard-avatar" aria-hidden="true" id="farmaciaDashboardAvatar">F</span><span id="farmaciaDashboardAccountName">Farmacia</span></a>}
       </header>
-      <p id="farmaciaAccessStatus" class="admin-message" role="status" aria-live="polite">Verificando acceso de Farmacia…</p>
+      <p id="farmaciaAccessStatus" class="admin-message" role="status" aria-live="polite" hidden></p>
       <main class="admin-content farmacia-main" id="farmaciaMain" hidden>
         <header class="admin-page-heading"><div>{!dashboard && modulo !== "medicamentos" && <span class="admin-eyebrow">OPERACIÓN DE FARMACIA</span>}<h1 id={modulo === "medicamentos" ? "farmaciaMedicamentosTitle" : undefined}>{titulo}</h1>{(modulo !== "medicamentos" || descripcion) && <p>{descripcion}</p>}</div><button id="refreshFarmacia" class="btn-outline admin-refresh" type="button" hidden={['usuarios', 'perfil', 'medicamentos'].includes(modulo)}>Actualizar</button></header>
         <div id="farmaciaMessage" class="admin-message" role="status" aria-live="polite"></div>

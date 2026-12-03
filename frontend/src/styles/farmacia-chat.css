@@ -48,3 +48,15 @@ body.farmacia-chat-body { padding-top: 0; }
     .farmacia-chat-module .farmacia-chat-nav { padding: .5rem; gap: .25rem; }
     .chat-composer button { width: 100%; }
 }
+
+.farmacia-chat-body .farmacia-chat-module .farmacia-chat-nav { padding-inline: clamp(.8rem, 2vw, 2rem); }
+.farmacia-chat-body .chat-page { width: 100%; padding: clamp(.8rem, 2vw, 2rem); }
+.farmacia-chat-body .chat-heading { gap: .55rem .85rem; margin-bottom: .75rem; }
+.farmacia-chat-body .chat-shell { box-shadow: 0 3px 12px #173b3106; }
+.farmacia-chat-body .chat-window-header,
+.farmacia-chat-body .chat-composer { padding: .65rem .85rem; }
+.farmacia-chat-body .chat-bubble { margin-block: .5rem; padding: .6rem .75rem; }
+.farmacia-chat-body .chat-bubble p { margin-bottom: .3rem; }
+@media (min-width: 701px) {
+    .farmacia-chat-body .chat-messages { height: clamp(22rem, 53dvh, 44rem); }
+}

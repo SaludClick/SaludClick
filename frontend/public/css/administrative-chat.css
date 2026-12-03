@@ -16,3 +16,42 @@
 @media(max-width:1050px){.ac-workspace{grid-template-columns:270px minmax(0,1fr)}.ac-inbox-heading{flex-direction:column}.ac-thread-header,.ac-management,.ac-composer{padding-left:14px;padding-right:14px}.ac-log{padding:16px}.ac-thread-header{flex-wrap:wrap}}
 @media(max-width:760px){.ac-workspace{display:flex;height:calc(100dvh - 175px);min-height:480px;border-radius:13px}.ac-inbox{width:100%;border:0}.ac-thread{display:none;width:100%}.ac-has-selection .ac-inbox{display:none}.ac-has-selection .ac-thread{display:flex}.ad-workspace .ac-back{display:inline-block;border:0;font-size:25px;padding:0 6px}.ac-thread-header{padding:12px;gap:9px}.ac-thread-identity h2{font-size:15px}.ac-thread-identity p{font-size:10px}.ac-thread-header .ac-avatar{width:32px;height:32px}.ac-thread-header #chatClose{font-size:10px;margin-left:auto}.ac-management{padding:8px 12px}.ac-management label{flex:1}.ac-management select{max-width:100%;width:100%}.ac-log{padding:14px 12px}.ac-message{max-width:85%;padding:10px 12px}.ac-composer{min-width:0;padding:12px}.ac-composer button{font-size:12px;padding:8px 12px}.ac-inbox-heading{flex-direction:row}.ac-meta{max-width:95px}}
 .ac-identity{max-height:35%;overflow:auto;overflow-wrap:anywhere}.ac-identity .ac-composer{padding:8px 0 0}.ac-identity .ac-composer>div{flex-wrap:wrap}
+
+body.ad-workspace[data-client="true"] {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    line-height: 1.45;
+    padding-top: 0;
+
+    & .ad-main {
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+        margin-block: 0;
+        padding: clamp(.8rem, 1.65vw, 1.5rem) clamp(.8rem, 1.8vw, 2rem) 2rem;
+    }
+    & .ad-topbar { align-items: center; flex-wrap: wrap; gap: .55rem; padding-bottom: .65rem; }
+    & .ad-topbar .ad-actions { align-items: center; gap: .55rem; }
+    & .ad-heading { margin-block: .8rem; gap: .55rem 1rem; }
+    & .ad-heading h1 { font-size: clamp(1.55rem, 2.2vw, 2rem); line-height: 1.15; }
+    & .ad-heading p { max-width: 55rem; }
+    & .ad-card { padding: .85rem; border-radius: .75rem; }
+    & .ad-toolbar { align-items: end; gap: .5rem .7rem; margin-block: .7rem; }
+    & .ad-toolbar label { flex: 1 1 9rem; min-width: 0; }
+    & .ad-toolbar :is(input, select) { width: 100%; min-width: 0; }
+    & .ac-workspace {
+        grid-template-columns: minmax(14.5rem, 22rem) minmax(0, 1fr);
+        min-height: 0;
+        height: clamp(28rem, 66dvh, 42rem);
+        border-radius: .75rem;
+    }
+    & :is(.ac-inbox-heading, .ac-thread-header, .ac-composer, .ac-log) { padding: .7rem .85rem; }
+    & .ac-log { gap: .55rem; }
+    & .ac-filters { padding: 0 .85rem .6rem; }
+    & .ac-message { padding: .5rem .7rem; }
+    & .ad-main button:not(.ac-back, .ac-conversation, .saludclick-theme) { min-height: 2.5rem; padding: .4rem .65rem; font-size: .85rem; line-height: 1.25; }
+    @media (max-width: 760px) {
+        & .ad-heading { align-items: start; flex-wrap: wrap; }
+        & .ad-main button:not(.ac-back, .ac-conversation, .saludclick-theme) { min-height: 2.75rem; }
+        & .ad-notification { flex-wrap: wrap; }
+    }
+}
