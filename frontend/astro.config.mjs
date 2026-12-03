@@ -40,7 +40,11 @@ export default defineConfig({
       configResolved({ mode, envDir }) {
         const values = loadEnv(mode, envDir, "PUBLIC_");
         const names = Object.keys(values);
-        if (names.some(name => !allowedPublic.has(name))) {
+        const vercelMetadata = name => process.env.VERCEL === "1" &&
+          /^PUBLIC_VERCEL_[A-Z0-9_]+$/.test(name) &&
+          process.env[name] !== undefined &&
+          process.env[name] === process.env[name.slice("PUBLIC_".length)];
+        if (names.some(name => !allowedPublic.has(name) && !vercelMetadata(name))) {
           throw new Error("La configuración de Astro contiene una variable PUBLIC_ sin autorizar.");
         }
         if (values.PUBLIC_API_URL) {
