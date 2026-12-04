@@ -6,6 +6,18 @@ function createIpsRouter({
     consultar
 } = {}) {
     const router = Router();
+    router.get("/inventario", validarJWT, async (req, res) => {
+        res.set("Cache-Control", "no-store");
+        if ((req.usuario.rol_id ?? req.usuario.rol) !== 4) return res.status(403).json({ ok: false, mensaje: "Acceso restringido al personal de IPS." });
+        try {
+            const consultarInventario = require("../services/ips-inventario.service").crearConsultaInventario(require("../config/database"));
+            return res.json({ ok: true, datos: await consultarInventario(req.usuario, req.query) });
+        } catch (error) {
+            if (error.public) return res.status(error.status).json({ ok: false, mensaje: error.message });
+            console.error("Error de inventario IPS.", error.code || error.name);
+            return res.status(503).json({ ok: false, mensaje: "No fue posible consultar el inventario IPS." });
+        }
+    });
     router.get("/verificar-acceso", validarJWT, async (req, res) => {
         res.set("Cache-Control", "no-store");
         const { id, iat, rol, rol_id } = req.usuario;

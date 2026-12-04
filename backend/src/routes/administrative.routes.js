@@ -13,11 +13,13 @@ function createRouter({controller,guards=roles,emit}={}) {
     router.post('/visitante/mensajes',visitorLimiter,visitor,handle('visitorMessage'));
     router.post('/visitante/leido',visitorLimiter,visitor,handle('visitorRead'));
     router.post('/visitante/revocar',visitorLimiter,visitor,handle('visitorRevoke'));
+    router.get('/visitante/conversacion/documento-identidad/:id',visitorLimiter,visitor,handle('visitorIdentityPdf'));
     router.use(...guards(1,2),require('../middlewares/administrative-rate.middleware').createLimiter());
     router.get('/faq',...guards(1,2),handle('faq'));
     router.get('/atenciones',...guards(1,2),handle('cases'));
     router.post('/conversacion',...guards(2),handle('conversation'));
     router.get('/conversacion',...guards(2),handle('currentConversation'));
+    router.get('/conversacion/documento-identidad/:id',...guards(2),handle('identityPdfClient'));
     router.post('/vitalix/mensajes',...guards(2),handle('vitalixMessage'));
     router.post('/atenciones',...guards(2),handle('createCase'));
     router.get('/atenciones/:id',...guards(1,2),handle('caseDetail'));

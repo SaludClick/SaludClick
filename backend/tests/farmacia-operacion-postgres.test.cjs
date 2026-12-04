@@ -8,7 +8,10 @@ const {createRepository}=require('../src/repositories/farmacia-operacion.reposit
 const {createCatalogoRepository}=require('../src/repositories/farmacia-catalogo.repository');
 const v=require('../src/validators/farmacia-operacion.validator');
 let db,repo,catalogo,pool;
-before(async()=>{({db,pool,repo,catalogo}=await require('./support/farmacia-postgres.cjs').preparar());});
+before(async()=>{
+    ({db,pool,repo,catalogo}=await require('./support/farmacia-postgres.cjs').preparar());
+    await db.exec(require('node:fs').readFileSync(require('node:path').resolve(__dirname,'../prisma/migrations/20261203120000_farmacia_inventario_cajas/migration.sql'),'utf8'));
+});
 after(async()=>{await db?.close();});
 test('PostgreSQL: migración nueva aplica sin asignar solicitudes ni conceder permisos',async()=>{
     assert.equal((await db.query('SELECT count(*)::int AS n FROM farmacia_asignaciones')).rows[0].n,0);
@@ -58,21 +61,35 @@ test('PostgreSQL: fórmula exige vínculo al pedido del mismo paciente y autoriz
     await db.query('UPDATE farmacia_formulas_autorizadas SET activa=false');await assert.rejects(repo.formula(3,1,1),{status:404});
 });
 test('PostgreSQL: catálogo deniega escritura global; alta/edición autorizada, duplicados, auditoría y stock intacto',async()=>{
-    const med=v.medicamento({nombre:'Nuevo producto',descripcion:'Descripción permitida',presentacion:'Caja 10',imagen:'https://images.example.com/a.png',categoria_id:1,precio:10,estado:'INACTIVO'});
+    const med=v.medicamento({nombre:'Nuevo producto',descripcion:'Descripción permitida',presentacion:'Caja 10',imagen:'https://images.example.com/a.png',categoria_id:1,estado:'INACTIVO',unidades_por_caja:10});
+    assert.equal(v.medicamento({nombre:'Conversion',descripcion:'Prueba',presentacion:'Caja',categoria_id:1,estado:'INACTIVO',unidades_por_caja:10,cantidad_cajas:3}).stock,30);
+    assert.throws(()=>v.medicamento({nombre:'Unidades incorrectas',descripcion:'Prueba',presentacion:'Caja',categoria_id:1,estado:'INACTIVO',unidades_por_caja:0}));
+    assert.throws(()=>v.medicamento({nombre:'Stock minimo incorrecto',descripcion:'Prueba',presentacion:'Caja',categoria_id:1,estado:'INACTIVO',unidades_por_caja:10,stock_minimo_cajas:-1}));
     await assert.rejects(catalogo.guardar(3,med),{status:403});
     await assert.rejects(catalogo.autorizar(2,3,{puedeCrear:true,medicamentos:[]}),{status:403});
     await catalogo.autorizar(1,3,{puedeCrear:true,medicamentos:[]});
-    const {medicamento}=await catalogo.guardar(3,med);assert.equal(medicamento.stock,0);
+    const {medicamento}=await catalogo.guardar(3,med);assert.equal(medicamento.stock,0);assert.equal(Number(medicamento.precio),0);
     await assert.rejects(catalogo.guardar(3,med),{status:409});
     await assert.rejects(catalogo.guardar(4,{...med,version:1},medicamento.id),{status:403});
-    await catalogo.guardar(3,{...med,nombre:'Producto actualizado',version:1},medicamento.id);
+    const convertedEdit=v.medicamento({...med,nombre:'Producto actualizado',cantidad_cajas:3,stockEsperado:0,version:1},true);
+    const updated=await catalogo.guardar(3,convertedEdit,medicamento.id);assert.equal(updated.medicamento.stock,30);
     await assert.rejects(catalogo.guardar(3,{...med,version:1},medicamento.id),{status:409});
     assert.equal((await db.query('SELECT count(*)::int AS n FROM farmacia_catalogo_auditoria')).rows[0].n,2);
-    assert.equal((await db.query('SELECT stock FROM medicamentos WHERE id=$1',[medicamento.id])).rows[0].stock,0);
+    assert.equal((await db.query('SELECT stock FROM medicamentos WHERE id=$1',[medicamento.id])).rows[0].stock,30);
     await catalogo.autorizar(1,3,{puedeCrear:false,medicamentos:[]});
     assert.deepEqual((await catalogo.permisos(3)).ambitos,[]);
     await assert.rejects(catalogo.guardar(3,{...med,nombre:'No autorizado',version:2},medicamento.id),{status:404});
     await assert.rejects(catalogo.guardar(3,{...med,nombre:'Alta revocada'}),{status:403});
+});
+test('PostgreSQL: configurar el tamaño de caja conserva el saldo y el precio histórico',async()=>{
+    const before=(await db.query('SELECT stock,precio FROM medicamentos WHERE id=1')).rows[0];
+    await catalogo.autorizar(1,3,{puedeCrear:false,medicamentos:[1]});
+    const {ambitos}=await catalogo.permisos(3),version=ambitos.find(row=>row.medicamento_id===1).version;
+    const input=v.medicamento({nombre:'Medicamento A',descripcion:'Prueba',presentacion:'Caja',categoria_id:1,estado:'DISPONIBLE',unidades_por_caja:5,stock_minimo_cajas:1,version},true);
+    await catalogo.guardar(3,input,1);
+    const after=(await db.query('SELECT stock,precio,unidades_por_caja,stock_minimo_cajas FROM medicamentos WHERE id=1')).rows[0];
+    assert.deepEqual([after.stock,Number(after.precio),after.unidades_por_caja,after.stock_minimo_cajas],[before.stock,Number(before.precio),5,1]);
+    await catalogo.autorizar(1,3,{puedeCrear:false,medicamentos:[]});
 });
 test('PostgreSQL: política explícita enruta nuevas solicitudes y un fallo de aviso revierte la transición',async()=>{
     await assert.rejects(repo.configurarRuta(2,'A',3),{status:403});

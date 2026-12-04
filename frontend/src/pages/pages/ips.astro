@@ -4,7 +4,7 @@ import Layout from "../../layouts/Layout.astro";
 import HistorialEntregas from "../../components/HistorialEntregas.astro";
 const consultas = [
   { id: 'afiliados', titulo: 'Afiliados', icono: 'fa-user-group', columnas: [['paciente', 'Afiliado'], ['tipo_documento', 'Tipo'], ['cedula', 'Documento'], ['eps', 'EPS'], ['estado', 'Estado'], ['cuenta', 'Cuenta'], ['ficha', 'Ficha']] },
-  { id: 'farmacias', titulo: 'Farmacias vinculadas', icono: 'fa-prescription-bottle-medical', columnas: [['farmacia', 'Farmacia'], ['eps', 'EPS'], ['ciudad', 'Ciudad']] },
+  { id: 'farmacias', titulo: 'Farmacias vinculadas', icono: 'fa-prescription-bottle-medical', columnas: [['farmacia', 'Farmacia'], ['eps', 'IPS'], ['ciudad', 'Ciudad']] },
   { id: 'notificaciones', titulo: 'Notificaciones', icono: 'fa-bell', columnas: [['evento', 'Evento'], ['solicitud', 'Solicitud'], ['fecha', 'Fecha']] },
   { id: 'reportes', titulo: 'Reportes', icono: 'fa-chart-column', columnas: [['estado', 'Estado'], ['total', 'Autorizaciones']] },
   { id: 'perfil', titulo: 'Perfil IPS', icono: 'fa-id-card', columnas: [['nombre', 'Institución'], ['nit', 'NIT'], ['convenios', 'Convenios activos']] },
@@ -62,7 +62,12 @@ const consultas = [
     {consultas.map(({ id, titulo, columnas }) => (
       <section class="ad-card" id={`ips-${id}`} data-ips-consulta={id} tabindex="-1" aria-labelledby={`ips-titulo-${id}`} hidden>
         <h2 id={`ips-titulo-${id}`}>{titulo}</h2>
-        {id !== 'perfil' && <form class="ad-toolbar">
+        {id === 'inventario' ? <div class="ips-inventario">
+          <form id="ipsInventarioFiltros" class="ad-toolbar"><label>Desde<input type="date" name="desde" /></label><label>Hasta<input type="date" name="hasta" /></label><button class="ad-primary" type="submit">Filtrar</button></form>
+          <p id="ipsInventarioEstado" role="status">Consultando indicadores…</p>
+          <div class="ad-grid role-metrics" id="ipsInventarioIndicadores">{[['clientes_activos','Clientes activos'],['solicitudes_recibidas','Solicitudes recibidas'],['solicitudes_aprobadas','Aprobadas'],['solicitudes_pendientes','Pendientes'],['solicitudes_rechazadas','Rechazadas'],['solicitudes_en_proceso','En proceso'],['solicitudes_entregadas','Entregadas'],['farmacias_vinculadas','Farmacias vinculadas']].map(([key,label])=><article class="ad-card ad-stat"><span>{label}</span><strong data-inventario-indicador={key}>—</strong></article>)}</div>
+          <div class="ad-card"><h3>Estado de solicitudes</h3><div id="ipsInventarioGrafico" role="img" aria-label="Resumen gráfico del estado de las solicitudes"></div></div>
+        </div> : id !== 'perfil' && <form class="ad-toolbar">
           {id === 'reportes'
             ? <><label>Desde<input type="date" name="desde" /></label><label>Hasta<input type="date" name="hasta" /></label></>
             : <label>Buscar<input type="search" name="buscar" maxlength="120" /></label>}
@@ -72,8 +77,7 @@ const consultas = [
           </>}
           <button type="submit" class="ad-primary">{id === 'reportes' ? 'Consultar' : 'Buscar'}</button>
         </form>}
-        <p role="status"></p>
-        <div class="ad-table-wrap"><table>
+        {id !== 'inventario' && <><p role="status"></p><div class="ad-table-wrap"><table>
           <thead><tr>{columnas.map(([key, label]) => <th scope="col" data-ips-campo={key}>{label}</th>)}</tr></thead>
           <tbody></tbody>
         </table></div>
@@ -81,7 +85,7 @@ const consultas = [
           <button type="button" data-ips-anterior>Anterior</button>
           {id === 'afiliados' && <span data-ips-pagina></span>}
           <button type="button" data-ips-siguiente>Siguiente</button>
-        </nav>}
+        </nav>}</>}
         {id === 'afiliados' && <dialog aria-labelledby="ipsFichaAfiliadoTitulo">
           <h3 id="ipsFichaAfiliadoTitulo">Ficha del afiliado</h3>
           <p role="status"></p>

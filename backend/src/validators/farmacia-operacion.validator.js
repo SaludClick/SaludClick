@@ -73,7 +73,7 @@ function medicamento(body, editar=false) {
         if(!Number.isSafeInteger(units)||units<limit||units>2147483647)throw fallo(400,'STOCK_INVALIDO','La cantidad y el stock mínimo deben ser números enteros no negativos.');
         data[key]=units;
     }
-    if(editar&&Object.hasOwn(data,'stock')&&!Object.hasOwn(data,'stockEsperado'))throw bad();
+    if(editar&&Object.hasOwn(body,'stock')&&!Object.hasOwn(data,'stockEsperado'))throw bad();
     if(editar)data.version=entero(body.version);
     return data;
 }

@@ -16,6 +16,7 @@ before(async()=>{
     await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261118230000_medicamento_stock_minimo/migration.sql'),'utf8'));
     await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261124010000_stock_dispensacion/migration.sql'),'utf8'));
     await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261201230000_dispensacion_evidencias_independientes/migration.sql'),'utf8'));
+    await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261203120000_farmacia_inventario_cajas/migration.sql'),'utf8'));
     require.cache[require.resolve('../src/config/database')].exports=fixture.pool;
     const notificationRows=async()=> (await db.query('SELECT * FROM notificaciones_farmacia')).rows;
     const medRows=async()=> (await db.query('SELECT m.*,json_build_object(\'nombre\',c.nombre) AS categoria FROM medicamentos m JOIN categorias c ON c.id=m.categoria_id')).rows;
@@ -48,7 +49,7 @@ after(async()=>{await new Promise(resolve=>io.close(resolve));await db?.close();
 async function request(route,{id=3,role=3,method='GET',body,auth,headers={}}={}){
     const res=await fetch(origin+'/api'+route,{method,headers:{Authorization:'Bearer '+(auth||token(id,role)),'Content-Type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body)});const type=res.headers.get('content-type');return{status:res.status,data:type?.includes('json')?await res.json():Buffer.from(await res.arrayBuffer()),headers:res.headers};
 }
-const med={nombre:'Prueba integral',descripcion:'Medicamento autorizado de prueba',presentacion:'Caja de 10',imagen:'https://images.example.com/prueba.png',categoria_id:1,precio:15,estado:'INACTIVO'};
+const med={nombre:'Prueba integral',descripcion:'Medicamento autorizado de prueba',presentacion:'Caja de 10',imagen:'https://images.example.com/prueba.png',categoria_id:1,estado:'INACTIVO',unidades_por_caja:10,stock_minimo_cajas:0};
 test('HTTP: sin activación, dashboard explica ausencia de cifras y Solicitudes sigue cerrado',async()=>{
     const stats=await request('/farmacia/dashboard/estadisticas');assert.equal(stats.status,200);assert.equal(stats.data.disponible,false);assert.equal(stats.data.indicadores,null);
     assert.equal((await request('/farmacia/pedidos')).status,503);assert.equal((await request('/farmacia/medicamentos',{method:'POST',body:med})).status,503);
@@ -241,7 +242,7 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
         await until(()=>evaluate('document.getElementById("farmaciaNuevoMedicamento")?.disabled === false'));
         await evaluate(`(()=>{document.getElementById('farmaciaNuevoMedicamento').click();
             const form=document.getElementById('farmaciaMedicamentoForm');
-            for(const [key,value] of Object.entries(${JSON.stringify({...med,nombre:name,estado:'DISPONIBLE',imagen:'',stock:20,stock_minimo:5})})) if(form.elements[key])form.elements[key].value=value;
+            for(const [key,value] of Object.entries(${JSON.stringify({...med,nombre:name,estado:'DISPONIBLE',imagen:'',stock:20,cantidad_cajas:2,stock_minimo_cajas:0})})) if(form.elements[key])form.elements[key].value=value;
         })()`);
         await evaluate(selectPhoto(firstPhoto,'image/png','foto.png'));
         await until(()=>evaluate('document.getElementById("farmaciaImagenPreview").naturalWidth===12'));
@@ -249,11 +250,11 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
         await until(()=>evaluate(`document.getElementById('farmaciaMedicamentos')?.textContent.includes(${JSON.stringify(name)})`));
         const beforePhoto=await savedPhoto(name);
         const firstStock=(await request('/farmacia/medicamentos/'+beforePhoto.id)).data.medicamento;
-        assert.deepEqual([firstStock.stock,firstStock.stock_minimo,firstStock.stockBajo],[20,5,false]);
+        assert.deepEqual([firstStock.stock,firstStock.stock_minimo_cajas,firstStock.stockBajo],[20,0,false]);
         const publicFirst=(await (await fetch(origin+'/api/medicamentos/publico?buscar='+encodeURIComponent(name))).json()).medicamentos.find(item=>item.id===beforePhoto.id);
         assert.deepEqual([publicFirst.disponible,publicFirst.stockBajo],[true,false]);
         const patientFirst=(await request('/medicamentos',{id:2,role:2})).data.medicamentos.find(item=>item.id===beforePhoto.id);
-        assert.deepEqual([patientFirst.stock,patientFirst.stock_minimo,patientFirst.estado],[20,5,'DISPONIBLE']);
+        assert.deepEqual([patientFirst.stock,patientFirst.stock_minimo,patientFirst.estado],[20,0,'DISPONIBLE']);
         assert.match(beforePhoto.imagen,/^\/api\/medicamentos\/fotos\/.*\.webp$/);
         const readBefore=await fetch(origin+beforePhoto.imagen);
         assert.equal(readBefore.status,200);
@@ -266,8 +267,9 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
         await until(()=>evaluate('document.getElementById("farmaciaMedicamentoDialog")?.open'));
         await evaluate(`(()=>{const form=document.getElementById('farmaciaMedicamentoForm');
             form.elements.descripcion.value='Descripción actualizada';
-            form.elements.stock.value='4';
-            form.elements.stock_minimo.value='4';
+            form.elements.unidades_por_caja.value='4';
+            form.elements.cantidad_cajas.value='1';
+            form.elements.stock_minimo_cajas.value='1';
         })()`);
         await evaluate(selectPhoto(secondPhoto,'image/jpeg','reemplazo.jpg'));
         await until(()=>evaluate('document.getElementById("farmaciaImagenPreview").naturalWidth===14'));
@@ -287,7 +289,7 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
         await visit(farm);
         await until(()=>evaluate(`document.getElementById('farmaciaMedicamentos')?.textContent.includes(${JSON.stringify(edited)})`));
         assert.equal(await evaluate('document.querySelector("#medicamentos [data-existencias-part=form], #medicamentos [data-existencias-part=vista], #medicamentos [data-existencias-count]")===null'),true);
-        assert.equal(await evaluate('document.querySelectorAll("#medicamentos thead th").length'),7);
+        assert.equal(await evaluate('document.querySelectorAll("#medicamentos thead th").length'),8);
         await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
         assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.querySelector("#farmaciaMedicamentos tr")).display === "block"'),true);
         await evaluate('document.querySelector("#farmaciaMedicamentos button[data-medication-id]").click()');
@@ -303,13 +305,13 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
             const version=ambitos.find(item=>item.medicamento_id===afterPhoto.id).version;
             return request('/farmacia/medicamentos/'+afterPhoto.id,{method:'PATCH',body:{
                 nombre:name,descripcion:'Descripción actualizada',presentacion:med.presentacion,categoria_id:1,
-                estado:'DISPONIBLE',version,stock,stock_minimo:minimo,stockEsperado:expectedStock
+                estado:'DISPONIBLE',version,stock,stock_minimo:minimo,stock_minimo_cajas:1,stockEsperado:expectedStock
             }});
         };
         assert.equal((await editStock(-1,5)).status,400);
         assert.equal((await editStock(6,-1)).status,400);
         assert.equal((await editStock(6,5,20)).status,409);
-        for(const [cantidad,minimo,bajo] of [[3,5,true],[0,5,false],[10,5,false],[3,0,false]]){
+        for(const [cantidad,minimo,bajo] of [[3,5,true],[0,5,false],[10,5,false],[3,0,true]]){
             assert.equal((await editStock(cantidad,minimo)).status,200);
             previousStock=cantidad;
             const pharmacy=await detail();
@@ -318,7 +320,7 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
             const home=publicResult.medicamentos.find(item=>item.id===afterPhoto.id);
             assert.deepEqual([pharmacy.stock,pharmacy.stock_minimo,pharmacy.stockBajo],[cantidad,minimo,bajo]);
             assert.deepEqual([patient.stock,patient.stock_minimo,patient.estado],[cantidad,minimo,cantidad===0?'AGOTADO':'DISPONIBLE']);
-            assert.deepEqual([home.disponible,home.stockBajo],[cantidad>0,bajo]);
+            assert.deepEqual([home.disponible,home.stockBajo],[cantidad>0,cantidad>0&&cantidad<=minimo]);
             const low=await request('/farmacia/medicamentos?disponibilidad=bajos&buscar='+encodeURIComponent(name));
             assert.equal(low.data.medicamentos.some(item=>item.id===afterPhoto.id),bajo);
         }
@@ -367,13 +369,13 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
         assert.equal(await evaluate(formField('descripcion')+'.value'),'Descripción original');
         assert.equal(await evaluate(formField('presentacion')+'.value'),'');
         assert.equal(await evaluate(formField('presentacion')+'.required'),false);
-        await evaluate(`${formField('stock')}.value='3'; ${formField('stock_minimo')}.value='5'; ${formField('estado')}.value='INACTIVO';`);
+        await evaluate(`${formField('unidades_por_caja')}.value='10'; ${formField('stock_minimo_cajas')}.value='0'; ${formField('estado')}.value='INACTIVO';`);
         await evaluate(selectPhoto(firstPhoto,'image/png','original.png'));
         await evaluate('document.getElementById("farmaciaMedicamentoForm").requestSubmit()');
         await until(()=>evaluate(`Array.from(document.querySelectorAll('#farmaciaMedicamentos tr'))
             .find(row=>row.textContent.includes('Original aislado 1'))?.textContent.includes('Sin publicar')`));
         const saved=(await request('/farmacia/medicamentos/'+ids[0])).data.medicamento;
-        assert.deepEqual([saved.presentacion,saved.stock,saved.stock_minimo,saved.estado],[null,3,5,'INACTIVO']);
+        assert.deepEqual([saved.presentacion,saved.stock,saved.unidades_por_caja,saved.stock_minimo_cajas,saved.estado],[null,9,10,0,'INACTIVO']);
         assert.match(saved.imagen,/^\/api\/medicamentos\/fotos\//);
         const homeLegacy=(await (await fetch(origin+'/api/medicamentos/publico?buscar=Original%20aislado')).json()).medicamentos;
         assert.equal(homeLegacy.length,6);
@@ -683,10 +685,12 @@ test('HTTP con PostgreSQL: solicitud nueva se asigna y notifica por política; r
 
 test('HTTP: existencias propias, varios medicamentos y fórmula, entrega idempotente y métricas aisladas',async()=>{
     assert.equal((await request('/farmacia/existencias')).status,503);
+    process.env.FARMACIA_OPERACION_ENABLED='true';
     process.env.FARMACIA_INVENTARIO_PROPIO_ENABLED='true';
     await db.exec(`INSERT INTO medicamentos(id,nombre,descripcion,presentacion,categoria_id,precio,stock,requiere_formula,estado) VALUES(100,'Segundo medicamento','Prueba de varias líneas','Caja',1,10,15,false,'DISPONIBLE');
       INSERT INTO detalle_solicitud(solicitud_id,medicamento_id,cantidad,precio,subtotal) VALUES(1,100,2,10,20);
       UPDATE pagos SET monto=50 WHERE solicitud_id=1;`);
+    await db.query('UPDATE medicamentos SET unidades_por_caja=10,stock_minimo_cajas=1 WHERE id IN (1,100)');
     const receipt={clave:require('node:crypto').randomUUID(),referencia:'Ingreso autorizado HTTP',items:[{medicamentoId:1,cantidad:8},{medicamentoId:100,cantidad:4}]};
     for(const [id,role] of [[3,3],[2,2],[4,4]])assert.equal((await request('/admin/farmacias/3/existencias/ingresos',{id,role,method:'POST',body:receipt})).status,403);
     assert.equal((await request('/admin/farmacias/3/existencias/ingresos',{id:1,role:1,method:'POST',body:receipt})).status,200);
@@ -705,7 +709,7 @@ test('HTTP: existencias propias, varios medicamentos y fórmula, entrega idempot
     assert.equal((await request('/farmacia/pedidos/1/estado',{method:'PATCH',body:delivered})).data.repetido,true);
     const stock=await request('/farmacia/existencias');assert.equal(stock.data.alcance.tipo,'FARMACIA_PROPIA');assert.equal(stock.data.medicamentos.find(m=>m.id===1).stock,5);assert.equal(stock.data.medicamentos.find(m=>m.id===100).entregados,2);
     const excel=await request('/farmacia/existencias/reporte.xlsx');assert.equal(excel.status,200);const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(excel.data);assert.equal(workbook.getWorksheet('Inventario').getCell('H1').value,'Unidades entregadas');
-    const stats=await request('/farmacia/dashboard/estadisticas');assert.equal(stats.data.indicadores.medicamentosDisponibles,2);assert.equal(stats.data.indicadores.medicamentosEntregados,5);assert.equal(stats.data.indicadores.pacientesAtendidos,1);assert.equal(stats.data.indicadores.solicitudesCompletadas,1);
+    const stats=await request('/farmacia/dashboard/estadisticas');assert.equal(stats.data.indicadores.medicamentosDisponibles,0);assert.equal(stats.data.indicadores.medicamentosEntregados,5);assert.equal(stats.data.indicadores.pacientesAtendidos,1);assert.equal(stats.data.indicadores.solicitudesCompletadas,1);
     assert.equal(stats.data.graficos.completadasMes.reduce((n,r)=>n+r.total,0),1);assert.equal(stats.data.alertasStock.length,2);
     const notifications=await request('/farmacia/notificaciones');assert.ok(notifications.data.notificaciones.some(n=>n.solicitud?.paciente==='Ana Uno'));
     assert.equal((await request('/farmacia/existencias',{method:'PATCH',body:{stock:100}})).status,404);
@@ -788,7 +792,7 @@ test('Edge y API: alertas de medicamentos persistentes, enlaces y lectura aislad
     try{
         await db.query(`INSERT INTO farmacia_catalogo_autorizaciones(farmacia_id,autorizado_por,puede_crear,activa)
             VALUES(3,1,true,true) ON CONFLICT(farmacia_id) DO UPDATE SET puede_crear=true,activa=true`);
-        const base={nombre:'Medicamento con alertas',descripcion:'Prueba aislada',presentacion:'Caja',categoria_id:1,stock_minimo:5,estado:'DISPONIBLE'};
+        const base={nombre:'Medicamento con alertas',descripcion:'Prueba aislada',presentacion:'Caja',categoria_id:1,unidades_por_caja:10,stock_minimo_cajas:1,estado:'DISPONIBLE'};
         const create=await request('/farmacia/medicamentos',{method:'POST',body:{...base,stock:20}});
         assert.equal(create.status,201);
         const id=create.data.medicamento.id;
@@ -796,23 +800,22 @@ test('Edge y API: alertas de medicamentos persistentes, enlaces y lectura aislad
         const unread=await count(3);
         const otherUnread=await count(4);
         let version=1, stockEsperado=20;
-        for(const stock of [5,4,3,0,10]){
+        for(const stock of [5,4,3,0,20]){
             const response=await request('/farmacia/medicamentos/'+id,{method:'PATCH',body:{...base,stock,stockEsperado,version}});
             assert.equal(response.status,200);
             assert.equal('destinatarios' in response.data,false);
             stockEsperado=stock;
             version++;
         }
-        const retry=await request('/farmacia/medicamentos/'+id,{method:'PATCH',body:{...base,stock:10,stockEsperado:0,version:version-1}});
+        const retry=await request('/farmacia/medicamentos/'+id,{method:'PATCH',body:{...base,stock:20,stockEsperado:0,version:version-1}});
         assert.equal(retry.status,409);
         const feed=()=>request('/farmacia/notificaciones');
         const listed=await feed();
         assert.equal(listed.status,200);
         const alerts=listed.data.notificaciones.filter(n=>n.medicamento?.id===id);
-        assert.deepEqual(alerts.map(n=>n.tipo),['STOCK_REPUESTO','STOCK_AGOTADO','STOCK_BAJO','STOCK_BAJO']);
-        assert.match(alerts[2].titulo,/por debajo/);
-        assert.match(alerts[3].titulo,/alcanzado/);
-        assert.equal((await feed()).data.noLeidas,unread+4);
+        assert.deepEqual(alerts.map(n=>n.tipo),['STOCK_REPUESTO','STOCK_AGOTADO','STOCK_BAJO']);
+        assert.equal(alerts[2].titulo,'Stock bajo');
+        assert.equal((await feed()).data.noLeidas,unread+1);
         assert.equal(await count(4),otherUnread);
         assert.equal((await request('/farmacia/notificaciones/'+alerts[0].id+'/leida',{id:4,method:'PATCH',body:{}})).status,404);
         browser=await require('./support/afiliados-edge.cjs').abrirEdge();
@@ -824,12 +827,12 @@ test('Edge y API: alertas de medicamentos persistentes, enlaces y lectura aislad
         assert.equal(await evaluate(`(${target}).querySelector('a').getAttribute('href')`),'/pages/farmacia-medicamentos.html?id='+id);
         await evaluate(`(${target}).querySelector('button').click()`);
         await until(()=>evaluate(`(${target})?.dataset.unread==='false'`));
-        assert.equal(await count(3),unread+3);
+        assert.equal(await count(3),unread);
         await send('Page.reload');
         await until(()=>evaluate(`(${target})?.dataset.unread==='false'`));
         await evaluate("document.querySelector('#farmaciaReadAll').click()");
         await until(()=>evaluate("document.querySelector('#farmaciaNotificationsBadge').textContent==='0'"));
-        assert.equal(await count(3),0);
+        assert.equal(await count(3),unread);
         await evaluate(`(${target}).querySelector('a').click()`);
         await until(()=>evaluate("document.querySelector('#medicamentos dialog[data-existencias-part=detalle]')?.textContent.includes('Medicamento con alertas')"));
         await db.query('UPDATE farmacia_catalogo_ambitos SET activa=false WHERE medicamento_id=$1',[id]);

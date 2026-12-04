@@ -4,10 +4,10 @@ const path = require("node:path");
 const { Pool } = require("pg");
 const bcrypt = require("bcrypt");
 
-const database = "saludclick_domicilio_demo";
+const database = process.env.SALUDCLICK_DEMO_DATABASE || "saludclick_domicilio_demo";
 const port = Number(process.env.SALUDCLICK_DEMO_PG_PORT);
 const user = "saludclick_demo";
-const webPort = 4324;
+const webPort = Number(process.env.SALUDCLICK_DEMO_WEB_PORT || 4324);
 const email = "domiciliario@gmail.com";
 const base = path.join(__dirname, "..");
 const password = process.env.SALUDCLICK_DEMO_PASSWORD;

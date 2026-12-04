@@ -39,6 +39,12 @@ const db = {
     $queryRawUnsafe: async (sql, ids) => {
         if (failure) throw failure;
         if (sql.includes('FROM dispensaciones_etapas')) return reservationDb ? (await reservationDb.query(sql, [ids])).rows : [];
+        if (sql.includes('disponibles_ids')) {
+            const available=records.filter(row=>row.estado==='DISPONIBLE'&&row.stock>(row.stock_minimo??0));
+            const low=records.filter(row=>row.estado==='DISPONIBLE'&&row.stock>0&&row.stock<=(row.stock_minimo??0));
+            const out=records.filter(row=>['DISPONIBLE','AGOTADO'].includes(row.estado)&&row.stock===0);
+            return [{disponibles_ids:available.map(row=>row.id),bajos_ids:low.map(row=>row.id),disponibles:available.length,bajos:low.length,agotados:out.length}];
+        }
         if (ids) return records.filter(row => JSON.parse(ids).includes(row.id)).map(row=>({id:row.id,stock_minimo:row.stock_minimo??0}));
         return records.filter(row=>row.estado==='DISPONIBLE'&&row.stock>0&&row.stock<=(row.stock_minimo??0)).map(row=>({id:row.id}));
     },
@@ -61,7 +67,7 @@ after(async () => {
     for (const [key, value] of [['JWT_SECRET', oldSecret], ['FARMACIA_NOTIFICACIONES_ENABLED', oldFlag]]) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
 });
 function medication(id, overrides = {}) {
-    return { id, nombre: `Medicamento ${String(id).padStart(3,'0')}`, presentacion: 'Caja de prueba', estado: 'DISPONIBLE', stock: 10,
+    return { id, nombre: `Medicamento ${String(id).padStart(3,'0')}`, presentacion: 'Caja de prueba', estado: 'DISPONIBLE', stock: 10,stock_minimo:0,
         categoria: { nombre: 'Categoría de prueba' }, requiere_formula: id % 3 === 0 ? null : id % 3 === 1,
         descripcion: 'Descripción de prueba aislada', nombre_generico: 'Genérico de prueba', principio_activo: 'Sustancia de prueba',
         concentracion: '10 mg', forma_farmaceutica: 'Tableta', via_administracion: 'Oral', registro_sanitario: `TEST-${id}`,
@@ -157,7 +163,7 @@ test('detalle farmacéutico existente y fórmula desconocida explícita; sin inv
         assert.equal(result.data.medicamento.requisitoFormula,'DESCONOCIDO');
         assert.equal(result.data.medicamento.presentacion,'Caja de prueba');
         for(const field of ['lotes','vencimientos']) assert.equal(result.data.medicamento[field],undefined);
-        assert.equal(result.data.medicamento.stock_minimo,path.startsWith('/medicamentos/')?0:undefined);
+        assert.equal(result.data.medicamento.stock_minimo,0);
     }
     assert.equal((await request('/medicamentos/1')).data.medicamento.requisitoFormula,'REQUIERE');
     assert.equal((await request('/medicamentos/2')).data.medicamento.requisitoFormula,'NO_REQUIERE');
@@ -246,7 +252,7 @@ test('navegador: búsquedas, filtros, paginación, detalle, requisitos, recarga,
 });
 
  test('stock bajo: límites, filtros, resumen global y aviso sin modificar saldos', async () => {
-    records = [medication(1,{stock:0}), medication(2,{stock:1}), medication(3,{stock:5}),
+    records = [medication(1,{stock:0}), medication(2,{stock:1,stock_minimo:5}), medication(3,{stock:5,stock_minimo:5}),
         medication(4,{stock:6}), medication(5,{stock:-1}), medication(6,{stock:2,estado:'INACTIVO'}),
         medication(7,{stock:2,estado:null}), medication(8,{stock:2,estado:'AGOTADO'})];
     const before = structuredClone(records);
@@ -257,7 +263,7 @@ test('navegador: búsquedas, filtros, paginación, detalle, requisitos, recarga,
     assert.equal(result.data.resumen.bajos,2);
     assert.equal(result.data.alcance.titularidadVerificada,false);
     assert.equal(result.data.alcance.movimientosHabilitados,false);
-    assert.equal(result.data.alcance.umbralOrientativo,5);
+    assert.equal(result.data.alcance.umbralOrientativo,'STOCK_MINIMO');
     for (const id of [1,4,5,6,7,8]) assert.equal((await request('/inventario/'+id)).data.medicamento.stockBajo,false);
     assert.equal((await request('/inventario?disponibilidad=bajos&buscar=003')).data.paginacion.total,1);
     for (const query of ['?umbral=10','?farmacia_id=4','?disponibilidad=bajos&disponibilidad=todas'])

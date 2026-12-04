@@ -1,30 +1,36 @@
 const {registrarStock}=require('./farmacia-notificacion-eventos.repository');
 const {createHash}=require('node:crypto');
 const {fallo}=require('../config/farmacia-operacion');
-const {UMBRAL_BAJO}=require('../config/farmacia-inventario');
-const stockFields=`id,nombre,COALESCE((to_jsonb(m)->>'stock_minimo')::int,0) AS stock_minimo`;
-const columns=`m.id,m.nombre,m.descripcion,m.presentacion,m.codigo_fuente,m.imagen,m.requiere_formula,
+const stockFields=`id,nombre,stock_minimo`;
+const minimo=`COALESCE(m.stock_minimo,0)`;
+const bajo=`x.cantidad>x.reservado AND x.cantidad-x.reservado<=(${minimo})`;
+const columns=`m.id,m.nombre,m.descripcion,m.presentacion,m.codigo_fuente,m.imagen,m.requiere_formula,m.stock_minimo,
  (x.cantidad-x.reservado)::int AS stock,x.cantidad AS fisico,x.reservado,
  CASE WHEN m.estado IS NULL THEN NULL WHEN m.estado='INACTIVO' THEN 'INACTIVO' WHEN x.cantidad-x.reservado=0 THEN 'AGOTADO' ELSE 'DISPONIBLE' END AS estado,
+ (${bajo}) AS stockBajo,
  coalesce((SELECT sum(e.cantidad)::int FROM farmacia_stock_eventos e WHERE e.farmacia_id=x.farmacia_id AND e.medicamento_id=m.id AND e.tipo='ENTREGA'),0)::int AS entregados`;
 function filtro(o,values){
     const add=value=>{values.push(value);return `$${values.length}`;};
     let sql='';
     if(o.buscar)sql+=` AND strpos(lower(concat_ws(' ',m.nombre,m.descripcion,m.presentacion,m.codigo_fuente)),lower(${add(o.buscar)}))>0`;
     if(o.formula!=='todas')sql+=o.formula==='desconocido'?' AND m.requiere_formula IS NULL':` AND m.requiere_formula=${add(o.formula==='requiere')}`;
-    const filters={disponibles:"m.estado IS NOT NULL AND m.estado<>'INACTIVO' AND x.cantidad>x.reservado",bajos:`m.estado IS NOT NULL AND m.estado<>'INACTIVO' AND x.cantidad-x.reservado BETWEEN 1 AND ${UMBRAL_BAJO}`,agotados:"m.estado IS NOT NULL AND m.estado<>'INACTIVO' AND x.cantidad=x.reservado",inactivos:"m.estado='INACTIVO'",inconsistentes:'false',desconocidos:'m.estado IS NULL'};
+    const activo="m.estado IS NOT NULL AND m.estado<>'INACTIVO'";
+    const filters={disponibles:`${activo} AND x.cantidad>x.reservado AND NOT(${bajo})`,bajos:`${activo} AND ${bajo}`,agotados:`${activo} AND x.cantidad=x.reservado`,inactivos:"m.estado='INACTIVO'",inconsistentes:'false',desconocidos:'m.estado IS NULL'};
     if(o.disponibilidad!=='todas')sql+=` AND (${filters[o.disponibilidad]})`;
     return sql;
 }
 async function resumen(c,id){
+    const activo="m.estado IS NOT NULL AND m.estado<>'INACTIVO'";
+    const unidades=`x.cantidad-x.reservado`;
+    const alerta=`${unidades}>0 AND ${unidades}<=(${minimo})`;
     const {rows}=await c.query(`SELECT count(*)::int AS total,
-      count(*) FILTER(WHERE m.estado IS NOT NULL AND m.estado<>'INACTIVO' AND x.cantidad>x.reservado)::int AS disponibles,
-      count(*) FILTER(WHERE m.estado IS NOT NULL AND m.estado<>'INACTIVO' AND x.cantidad=x.reservado)::int AS agotados,
+      count(*) FILTER(WHERE ${activo} AND ${unidades}>0 AND NOT(${alerta}))::int AS disponibles,
+      count(*) FILTER(WHERE ${activo} AND ${unidades}=0)::int AS agotados,
       count(*) FILTER(WHERE m.estado='INACTIVO')::int AS inactivos,
       count(*) FILTER(WHERE m.estado IS NULL)::int AS desconocidos,
-      count(*) FILTER(WHERE m.estado IS NOT NULL AND m.estado<>'INACTIVO' AND x.cantidad-x.reservado BETWEEN 1 AND $2)::int AS bajos,
-      coalesce(sum(x.cantidad-x.reservado) FILTER(WHERE m.estado IS NOT NULL AND m.estado<>'INACTIVO'),0)::int AS unidades
-      FROM farmacia_existencias x JOIN medicamentos m ON m.id=x.medicamento_id WHERE x.farmacia_id=$1`,[id,UMBRAL_BAJO]);
+      count(*) FILTER(WHERE ${activo} AND ${alerta})::int AS bajos,
+      coalesce(sum(${unidades}) FILTER(WHERE ${activo}),0)::int AS unidades
+      FROM farmacia_existencias x JOIN medicamentos m ON m.id=x.medicamento_id WHERE x.farmacia_id=$1`,[id]);
     return {...rows[0],inconsistentes:0};
 }
 // Dentro de la misma transacción serializable de la solicitud. Orden estable de
@@ -63,7 +69,7 @@ function createRepository(db,origen){
             if(exportar&&total>50000)throw fallo(413,'REPORTE_DEMASIADO_GRANDE','Reduce los filtros: el reporte admite hasta 50.000 registros.');
             const limit=exportar?50000:o.take,offset=exportar?0:o.skip;
             const medicamentos=(await c.query(`SELECT ${columns} ${from} ORDER BY m.nombre,m.id LIMIT $${values.length+1} OFFSET $${values.length+2}`,[...values,limit,offset])).rows;
-            return {medicamentos,resumen:await resumen(c,id),paginacion:{pagina:o.pagina,tamano:o.take,total,paginas:Math.ceil(total/o.take)},alcance:{tipo:'FARMACIA_PROPIA',titularidadVerificada:true,movimientosHabilitados:false,umbralOrientativo:UMBRAL_BAJO}};
+            return {medicamentos,resumen:await resumen(c,id),paginacion:{pagina:o.pagina,tamano:o.take,total,paginas:Math.ceil(total/o.take)},alcance:{tipo:'FARMACIA_PROPIA',titularidadVerificada:true,movimientosHabilitados:false,umbralOrientativo:'STOCK_MINIMO'}};
         });},
         detalle(id,medicamentoId){return scoped(id,false,async c=>{const medicamento=(await c.query(`SELECT ${columns} FROM farmacia_existencias x JOIN medicamentos m ON m.id=x.medicamento_id WHERE x.farmacia_id=$1 AND m.id=$2`,[id,medicamentoId])).rows[0];if(!medicamento)throw fallo(404,'EXISTENCIAS_NO_DISPONIBLES');return {medicamento};});},
         ingresar(actorId,farmaciaId,input){return tx(actorId,1,true,async c=>{
@@ -81,11 +87,12 @@ function createRepository(db,origen){
             for(const item of input.items){
                 const {rows:[med]}=await c.query(`SELECT ${stockFields} FROM medicamentos m WHERE id=$1 FOR SHARE`,[item.medicamentoId]);
                 if(!med)throw fallo(404,'MEDICAMENTO_NO_ENCONTRADO');
+                const cantidad=item.cantidad;
                 const {rows:[saldo]}=await c.query(`INSERT INTO farmacia_existencias(farmacia_id,medicamento_id,cantidad) VALUES($1,$2,$3)
                   ON CONFLICT(farmacia_id,medicamento_id) DO UPDATE SET cantidad=farmacia_existencias.cantidad+$3,updated_at=now()
-                  RETURNING (cantidad-reservado)::int AS stock`,[farmaciaId,item.medicamentoId,item.cantidad]);
-                const {rows:[event]}=await c.query(`INSERT INTO farmacia_stock_eventos(farmacia_id,medicamento_id,actor_id,tipo,cantidad,clave,huella,referencia) VALUES($1,$2,$3,'INGRESO',$4,$5,$6,$7) RETURNING id`,[farmaciaId,item.medicamentoId,actorId,item.cantidad,input.clave,huella,input.referencia]);
-                const anterior={...med,stock:saldo.stock-item.cantidad};
+                  RETURNING (cantidad-reservado)::int AS stock`,[farmaciaId,item.medicamentoId,cantidad]);
+                const {rows:[event]}=await c.query(`INSERT INTO farmacia_stock_eventos(farmacia_id,medicamento_id,actor_id,tipo,cantidad,clave,huella,referencia) VALUES($1,$2,$3,'INGRESO',$4,$5,$6,$7) RETURNING id`,[farmaciaId,item.medicamentoId,actorId,cantidad,input.clave,huella,input.referencia]);
+                const anterior={...med,stock:saldo.stock-cantidad};
                 if(await registrarStock(c,farmaciaId,'inventario',event.id,anterior,{...med,stock:saldo.stock}))notificada=true;
             }
             return {repetido:false,...(notificada?{destinatarios:[farmaciaId]}:{})};

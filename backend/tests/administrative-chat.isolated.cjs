@@ -113,6 +113,20 @@ test('administrative chat: isolated PostgreSQL persistence, concurrency, HTTP ow
     await request('/atenciones',outsider,{method:'POST',body:{tipo:'CONVERSACION',categoria:'SOPORTE',asunto:'Retry',contenido:'Do not duplicate a new conversation'},status:201});
     assert.equal((await pool.query('SELECT count(*)::int n FROM administrative_messages WHERE caso_id=$1',[legacy.id])).rows[0].n,before);
   });
+  await t.test('administrator inbox groups legacy duplicate cases by client and keeps their full ordered message history',async()=>{
+    const duplicateClient=await user(2,'duplicate');auth.set(duplicateClient.id,token(duplicateClient));
+    const first=(await request('/conversacion',duplicateClient,{method:'POST',body:{},status:201})).caso;
+    const second=(await pool.query(`INSERT INTO administrative_cases(cliente_id,tipo,asunto,categoria,estado,updated_at)
+      VALUES($1,'SOLICITUD','Solicitud de cuenta','CUENTA','ABIERTA',now()+interval '1 second') RETURNING id`,[duplicateClient.id])).rows[0];
+    await pool.query(`INSERT INTO administrative_messages(caso_id,remitente_id,contenido) VALUES($1,$2,'Mensaje de la conversación'),($3,$2,'Documento PDF de solicitud')`,first.id,duplicateClient.id,second.id);
+    const inbox=await request('/atenciones?buscar='+encodeURIComponent('duplicate'),admin);
+    assert.equal(inbox.total,1);assert.equal(inbox.casos.length,1);assert.equal(inbox.casos[0].id,second.id);
+    const merged=await request('/atenciones/'+inbox.casos[0].id,admin);
+    assert.deepEqual(merged.mensajes.map(m=>m.contenido),['Mensaje de la conversación','Documento PDF de solicitud']);
+    assert.deepEqual(new Set(merged.mensajes.map(m=>m.caso_id)),new Set([first.id,second.id]));
+    assert.equal((await request('/atenciones/'+inbox.casos[0].id,duplicateClient)).mensajes.length,2);
+    await request('/atenciones/'+inbox.casos[0].id,outsider,{status:404});
+  });
   const automatic=await user(2,'vitalix');auth.set(automatic.id,token(automatic));
   const automaticSocket=await connectAdministrativeSocket(origin,auth.get(automatic.id));sockets.push(automaticSocket);
   let automaticCase;
@@ -343,6 +357,9 @@ test('administrative chat: isolated PostgreSQL persistence, concurrency, HTTP ow
       assert.deepEqual(adminBrowser.errores,[]);assert.deepEqual(clientBrowser.errores,[]);
       assert.equal((await request('/conversacion',browserUser)).mensajes.length,9);
 
+      await clientBrowser.evaluate(`document.querySelector('[data-vitalix-option="solicitar-cuenta"]').click()`);
+      await clientBrowser.until(()=>clientBrowser.evaluate(`!!document.querySelector('.vitalix-public-composer label input')`));
+      assert.equal(await clientBrowser.evaluate(`document.body.textContent.includes('¿Cuál es tu nombre?')`),false);
       const pdf=await require('pdf-lib').PDFDocument.create();
       pdf.addPage();
       const encoded=await pdf.saveAsBase64();
@@ -353,11 +370,26 @@ test('administrative chat: isolated PostgreSQL persistence, concurrency, HTTP ow
         picker.files=files.files;
         picker.dispatchEvent(new Event('change',{bubbles:true}));
       }`);
-      const submit='.vitalix-composer button[type=submit]';
-      await clientBrowser.until(()=>clientBrowser.evaluate(`document.querySelector('${submit}')?.disabled===false`));
-      await clientBrowser.evaluate(`document.querySelector('${submit}').click()`);
-      for(const answer of ['Prueba','Vitalix',`pdf.${suffix}@example.test`,'Farmacia'])await clientSend(answer);
+      assert.equal((await request('/conversacion',browserUser)).solicitud_identidad,null,'El PDF no se envía hasta completar datos obligatorios.');
+      await clientBrowser.evaluate(`{
+        const fields=document.querySelectorAll('.vitalix-public-composer label input');
+        const set=(el,value)=>{const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;setter.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};
+        set(fields[0],'Prueba');set(fields[1],'Vitalix');set(fields[2],${JSON.stringify(`pdf.${suffix}@example.test`)});
+        const role=document.querySelector('.vitalix-public-composer label select');role.value='FARMACIA';role.dispatchEvent(new Event('change',{bubbles:true}));
+      }`);
+      await clientBrowser.until(()=>clientBrowser.evaluate(`!!document.querySelector('[data-vitalix-message] .vitalix-identity-actions button')`));
+      await clientBrowser.evaluate(`document.querySelector('[data-vitalix-message] .vitalix-identity-actions button').click()`);
+      await clientBrowser.until(async()=> (await clientBrowser.send('Target.getTargets')).targetInfos.some(target=>target.url.startsWith('blob:')));
+      const clientTranscript=await request('/conversacion',browserUser);
+      const pdfMessage=clientTranscript.mensajes.find(message=>message.documento_identidad==='identidad.pdf');
+      assert.ok(pdfMessage,'El cliente debe recuperar el nombre del PDF desde su conversación persistida.');
+      const clientPdf=await fetch(`${origin}/api/administrativo/conversacion/documento-identidad/${pdfMessage.caso_id}`,{headers:{Authorization:'Bearer '+auth.get(browserUser.id)}});
+      assert.equal(clientPdf.status,200);assert.match(clientPdf.headers.get('content-type')||'',/application\/pdf/);
+      assert.equal(Buffer.from(await clientPdf.arrayBuffer()).subarray(0,4).toString(),'%PDF');
+      const otherClientPdf=await fetch(`${origin}/api/administrativo/conversacion/documento-identidad/${pdfMessage.caso_id}`,{headers:{Authorization:'Bearer '+auth.get(outsider.id)}});
+      assert.equal(otherClientPdf.status,404);
       await adminBrowser.until(()=>adminBrowser.evaluate(`document.querySelector('#chatIdentity')?.textContent.includes('identidad.pdf')`));
+      await adminBrowser.until(()=>adminBrowser.evaluate(`!!document.querySelector('#chatLog [data-identity-pdf]')`));
       await adminBrowser.evaluate(`document.querySelector('[data-file=preview]').click()`);
       await adminBrowser.until(async()=> (await adminBrowser.send('Target.getTargets')).targetInfos.some(target=>target.url.startsWith('blob:')));
       await adminBrowser.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:require('node:os').tmpdir(),eventsEnabled:true});

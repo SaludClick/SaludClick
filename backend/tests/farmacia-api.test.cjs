@@ -11,7 +11,8 @@ const fakePrisma = { $queryRawUnsafe: async () => [{ ready: true }] };
 fakePrisma.usuario = { findUnique: async () => ({ id: 30, rol_id: 3, estado: 'ACTIVO' }) };
 for (const name of ['solicitud', 'medicamento']) fakePrisma[name] = {
     findMany: async options => { calls.push({ name, options }); if (fail) throw new Error('private provider diagnostics'); return []; },
-    count: async () => 0
+    count: async () => 0,
+    aggregate: async () => ({ _sum: { stock: 0 } })
 };
 require.cache[require.resolve('../src/config/prisma')].exports = fakePrisma;
 fakePrisma.$transaction = operation => operation(fakePrisma);
@@ -72,7 +73,7 @@ test('inventario filtra nombres sin interpolar SQL y no publica campos internos'
     assert.equal((await request('/inventario?buscar=aspirina')).status, 200);
     const { options } = calls.at(-1);
     assert.ok(options.where.AND[0].OR.some(condition => condition.nombre?.contains === 'aspirina' && condition.nombre.mode === 'insensitive'));
-    assert.deepEqual(Object.keys(options.select).sort(), ['categoria','codigo_fuente','descripcion','estado','id','imagen','nombre','presentacion','requiere_formula','stock']);
+    assert.deepEqual(Object.keys(options.select).sort(), ['categoria','codigo_fuente','descripcion','estado','id','imagen','nombre','presentacion','requiere_formula','stock','stock_minimo']);
 });
 test('filtros invalidos fallan antes de consultar la base', async () => {
     for (const path of ['/pedidos?pagina=0', '/pedidos?pagina=-1', '/pedidos?pagina=1.5', '/pedidos?estado=CANCELADA', '/pedidos?estado=DESCONOCIDO', '/inventario?buscar=' + 'x'.repeat(151)]) {

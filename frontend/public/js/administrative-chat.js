@@ -71,6 +71,10 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
       $('chatResolve')?.addEventListener('click',event=>task(()=>changeState('resolve'),event.currentTarget));
       $('chatAssign')?.addEventListener('click',event=>task(async()=>{const value=$('chatResponsible').value;await mutate('/atenciones/'+selected.id,{responsable_id:value?Number(value):null},'PATCH');await refresh();},event.currentTarget));
       $('chatOlder').addEventListener('click',event=>task(loadOlder,event.currentTarget));
+      $('chatLog').addEventListener('click',event=>{const button=event.target.closest('[data-identity-pdf]');if(!button)return;task(async()=>{
+        const tab=window.open('about:blank','_blank');if(!tab)throw new Error('Permite ventanas emergentes para visualizar el PDF.');tab.opener=null;
+        try{const blob=await api(`/atenciones/${encodeURIComponent(button.dataset.identityPdf)}/documento-identidad`,{},'blob');const url=URL.createObjectURL(new Blob([blob],{type:'application/pdf'}));tab.location.replace(url);setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(error){tab.close();throw error;}
+      },button);});
       $('chatComposer').addEventListener('submit',send);
       $('chatReply').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if($('chatReply').value.trim()&&!sending)$('chatComposer').requestSubmit();}});
       paintThread(r,true);paintInbox();await markVisibleRead();
@@ -98,7 +102,7 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
       panel.hidden=!request;
       if(!request){panel.replaceChildren();return;}
       const {datos,nombre_pdf,estado,motivo,validado_por,validado_at}=request;
-      const path='/atenciones/'+selected.id;
+      const path='/atenciones/'+(request.caso_id??selected.id);
       panel.innerHTML=`<details open><summary>Solicitud de activación · ${esc(estado)}</summary>
         <p>${esc(datos.nombre)} ${esc(datos.apellido)} · ${esc(datos.correo)} · ${esc(datos.tipo_alta)}</p>
         ${datos.cedula?`<p>${esc(datos.tipo_documento)} ${esc(datos.cedula)}</p>`:''}
@@ -143,7 +147,7 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
       // Do not replace an unchanged log: keep its scroll position and selection.
       const signature=ordered.map(m=>`${m.id}:${Number(m.remitente_id)===userId()&&m.leido_at?'read':''}`).join('|');
       if(log.dataset.signature!==signature){
-        log.innerHTML=ordered.map(m=>`<article class="ac-message ${Number(m.remitente_id)===userId()?'ac-mine':'ac-theirs'}" data-message="${m.id}"><strong>${esc(m.nombre)} · ${Number(m.rol_id)===1?'Administrador':'Cliente'}</strong><p>${esc(m.contenido)}</p><footer><time datetime="${esc(m.created_at)}">${date(m.created_at)}</time>${Number(m.remitente_id)===userId()?`<span>${m.leido_at?'Leído':'Enviado'}</span>`:''}</footer></article>`).join('')||'<p class="ac-empty">Tu conversación está abierta. Escribe el primer mensaje para comenzar.</p>';
+        log.innerHTML=ordered.map(m=>`<article class="ac-message ${Number(m.remitente_id)===userId()?'ac-mine':'ac-theirs'}" data-message="${m.id}"><strong>${esc(m.nombre)} · ${Number(m.rol_id)===1?'Administrador':'Cliente'}</strong><p>${esc(m.contenido)}</p>${m.documento_identidad?`<p><button type="button" data-identity-pdf="${Number(m.caso_id)}">Ver ${esc(m.documento_identidad)}</button></p>`:''}<footer><time datetime="${esc(m.created_at)}">${date(m.created_at)}</time>${Number(m.remitente_id)===userId()?`<span>${m.leido_at?'Leído':'Enviado'}</span>`:''}</footer></article>`).join('')||'<p class="ac-empty">Tu conversación está abierta. Escribe el primer mensaje para comenzar.</p>';
         log.dataset.signature=signature;
       }
       if(forceBottom||nearBottom)log.scrollTop=log.scrollHeight;

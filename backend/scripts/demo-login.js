@@ -15,7 +15,7 @@ document.getElementById("demoLogin").addEventListener("submit", async event => {
         if (!response.ok) throw new Error(result.mensaje);
         setSession(result.token, result.usuario, false);
         const inicio = result.usuario.rol === 4 ? "/pages/ips.html" : paginaInicio(result.usuario);
-        location.assign(consumirDestinoPendiente(inicio));
+        location.assign(consumirDestinoPendiente() || inicio);
     } catch (error) { status.textContent = error.message; }
     finally { button.disabled = false; }
 });

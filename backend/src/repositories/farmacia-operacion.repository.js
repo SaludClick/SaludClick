@@ -433,7 +433,13 @@ function createRepository(db = require('../config/database'), notificationsEnabl
                   WHERE x.farmacia_id=$1
                   ORDER BY (m.estado IS NOT NULL AND m.estado<>'INACTIVO') DESC,
                   x.cantidad-x.reservado DESC,m.nombre,m.id LIMIT 8`,[farmaciaId])).rows;
-                alertasStock=(await c.query(`SELECT m.id,m.nombre,m.presentacion,(x.cantidad-x.reservado)::int AS disponibles FROM farmacia_existencias x JOIN medicamentos m ON m.id=x.medicamento_id WHERE x.farmacia_id=$1 AND m.estado IS NOT NULL AND m.estado<>'INACTIVO' AND x.cantidad-x.reservado BETWEEN 1 AND 5 ORDER BY disponibles,m.nombre,m.id LIMIT 10`,[farmaciaId])).rows;
+                alertasStock=(await c.query(`SELECT m.id,m.nombre,m.presentacion,(x.cantidad-x.reservado)::int AS disponibles,
+                  COALESCE(m.stock_minimo,0)::int AS stock_minimo,
+                  CASE WHEN x.cantidad=x.reservado THEN 'No disponible' ELSE 'Stock bajo' END AS estado_inventario
+                  FROM farmacia_existencias x JOIN medicamentos m ON m.id=x.medicamento_id
+                  WHERE x.farmacia_id=$1 AND m.estado IS NOT NULL AND m.estado<>'INACTIVO'
+                    AND (x.cantidad=x.reservado OR (x.cantidad-x.reservado>0 AND x.cantidad-x.reservado<=COALESCE(m.stock_minimo,0)))
+                  ORDER BY (x.cantidad=x.reservado) DESC,disponibles,m.nombre,m.id LIMIT 50`,[farmaciaId])).rows;
             }
             const pacientes=(await c.query(`SELECT to_char(e.created_at,'YYYY-MM') AS mes,count(DISTINCT s.usuario_id)::int AS total ${completadas} GROUP BY 1 ORDER BY 1`,[farmaciaId,desde,hasta])).rows;
             const medicamentos=(await c.query(`SELECT m.id,m.nombre,sum(d.cantidad)::int AS total FROM detalle_solicitud d JOIN medicamentos m ON m.id=d.medicamento_id JOIN solicitudes s ON s.id=d.solicitud_id JOIN farmacia_asignaciones fa ON fa.solicitud_id=s.id WHERE ${AMBITO}${period} GROUP BY m.id,m.nombre ORDER BY total DESC,m.id LIMIT 10`,[farmaciaId,desde,hasta])).rows;

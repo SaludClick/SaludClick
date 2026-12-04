@@ -289,8 +289,8 @@ export function initFarmaciaDashboard() {
             renderStockMetrics(result.existencias);
             const stock=get('farmaciaDashboardStock');stock.replaceChildren();
             if(!result.existencias)stock.append(node('p','Existencias propias pendientes de activación autorizada. No se usa el saldo global como saldo de tu farmacia.'));
-            else if(!result.alertasStock.length)stock.append(node('p','Sin medicamentos con existencias bajas.'));
-            else for(const med of result.alertasStock){const item=node('article','');item.className='farmacia-stock-alert';item.append(node('strong',med.nombre),node('span',med.presentacion||'Sin presentación registrada'),node('span',`${med.disponibles} unidades libres`));stock.append(item);}
+            else if(!result.alertasStock.length)stock.append(node('p','Sin medicamentos que requieran reabastecimiento.'));
+            else for(const med of result.alertasStock){const item=node('article','');item.className='farmacia-stock-alert';item.append(node('strong',med.nombre),node('span',med.presentacion||'Sin presentacion registrada'),node('span',med.estado_inventario+' · '+med.disponibles+' unidades'),node('span','Stock minimo: '+med.stock_minimo+' unidades'));stock.append(item);}
             const activity=get('farmaciaDashboardActividad');activity.replaceChildren();
             for (const row of result.actividad) {
                 const item = node('article');

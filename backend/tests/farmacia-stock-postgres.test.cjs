@@ -12,6 +12,7 @@ before(async()=>{
     f=await require('./support/farmacia-postgres.cjs').preparar();
     await f.db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261117180000_farmacia_inventario_propio/migration.sql'),'utf8'));
     await f.db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261117200000_farmacia_ingreso_referencia_unica/migration.sql'),'utf8'));
+    await f.db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261203120000_farmacia_inventario_cajas/migration.sql'),'utf8'));
     process.env.FARMACIA_OPERACION_ENABLED='true';process.env.FARMACIA_INVENTARIO_PROPIO_ENABLED='true';
     stock=require('../src/repositories/farmacia-stock.repository').createRepository(f.pool,f.origen);
     service=require('../src/services/farmacia-stock.service').createService(stock);
@@ -19,6 +20,7 @@ before(async()=>{
       UPDATE medicamentos SET estado='DISPONIBLE' WHERE id IN(1,2);
       INSERT INTO detalle_solicitud(solicitud_id,medicamento_id,cantidad,precio,subtotal) VALUES(1,1,2,10,20),(1,3,1,10,10);
       UPDATE pagos SET monto=60 WHERE solicitud_id=1;`);
+    await f.db.query('UPDATE medicamentos SET unidades_por_caja=5,stock_minimo_cajas=1 WHERE id IN (1,2,3)');
 });
 after(async()=>{await f?.db.close();for(const [key,value] of [['FARMACIA_OPERACION_ENABLED',old.operation],['FARMACIA_INVENTARIO_PROPIO_ENABLED',old.stock]])if(value===undefined)delete process.env[key];else process.env[key]=value;});
 const supply=(items,referencia='Recepción autorizada de prueba '+randomUUID(),clave=randomUUID())=>ingreso({items,referencia,clave});
@@ -26,6 +28,7 @@ const next=(estadoActual,estado,version)=>v.transicion({estadoActual,estado,vers
 const row=async(id=1)=>(await f.db.query('SELECT cantidad,reservado FROM farmacia_existencias WHERE farmacia_id=3 AND medicamento_id=$1',[id])).rows[0];
 
 test('Stock: migración vacía, sin copiar el saldo global ni habilitar edición manual',async()=>{
+    assert.deepEqual((await f.db.query('SELECT stock,unidades_por_caja,stock_minimo_cajas FROM medicamentos WHERE id=1')).rows,[{stock:10,unidades_por_caja:5,stock_minimo_cajas:1}]);
     assert.equal((await f.db.query('SELECT count(*)::int AS n FROM farmacia_existencias')).rows[0].n,0);
     assert.equal((await service.listar({id:3},{})).paginacion.total,0);
     await assert.rejects(service.listar({id:3},{farmaciaId:'4'}),{status:400});
@@ -67,7 +70,7 @@ test('Stock: entrega atómica libera reserva, descuenta físico, audita y rechaz
     const list=await service.listar({id:3},{});assert.equal(list.medicamentos.find(m=>m.id===1).entregados,5);assert.equal(list.medicamentos.find(m=>m.id===3).entregados,1);
     const other=await service.listar({id:4},{});assert.equal(other.medicamentos[0].stock,11);assert.equal(other.medicamentos[0].entregados,0);
     const stats=await f.repo.estadisticas(3,v.periodo({}));
-    assert.equal(stats.indicadores.medicamentosDisponibles,2);assert.equal(stats.indicadores.medicamentosEntregados,6);assert.equal(stats.indicadores.pacientesAtendidos,1);assert.equal(stats.indicadores.solicitudesCompletadas,1);
+    assert.equal(stats.indicadores.medicamentosDisponibles,0);assert.equal(stats.indicadores.medicamentosEntregados,6);assert.equal(stats.indicadores.pacientesAtendidos,1);assert.equal(stats.indicadores.solicitudesCompletadas,1);
     assert.equal(stats.graficos.completadasMes.reduce((n,m)=>n+m.total,0),1);assert.equal(stats.alertasStock.length,2);
     assert.equal((await f.db.query('SELECT stock FROM medicamentos WHERE id=1')).rows[0].stock,10);
 });
@@ -86,7 +89,7 @@ test('Stock: fallo al notificar revierte movimiento, evento y estado juntos',asy
 });
 test('Stock: Excel propio reabre con saldos, entregados y alcance; filtros no exportan otra farmacia',async()=>{
     const buffer=await service.exportar({id:3},{buscar:'Medicamento A',pagina:'3'}),book=new ExcelJS.Workbook();await book.xlsx.load(buffer);
-    assert.deepEqual(book.worksheets.map(w=>w.name),['Inventario','Resumen']);const sheet=book.getWorksheet('Inventario');assert.equal(sheet.rowCount,2);assert.equal(sheet.getCell('E2').value,2);assert.equal(sheet.getCell('H2').value,5);assert.equal(sheet.getCell('I2').value,0);assert.equal(sheet.getCell('J2').value,2);
+    assert.deepEqual(book.worksheets.map(w=>w.name),['Inventario','Resumen','Reabastecimiento']);const sheet=book.getWorksheet('Inventario');assert.equal(sheet.rowCount,2);assert.equal(sheet.getCell('E2').value,2);assert.equal(sheet.getCell('H2').value,5);assert.equal(sheet.getCell('I2').value,0);assert.equal(sheet.getCell('J2').value,2);assert.equal(sheet.getCell('K2').value,0);assert.equal(sheet.getCell('L2').value,2);assert.equal(sheet.getCell('M2').value,1);assert.equal(sheet.getCell('N2').value,5);
     assert.match(book.getWorksheet('Resumen').getCell('B2').value,/Farmacia #3/);assert.equal((await service.listar({id:3},{disponibilidad:'bajos'})).paginacion.total,2);
 });
 test('Stock: dos reintentos simultáneos reservan una vez y dos entregas al mismo paciente lo cuentan una sola vez',async()=>{
@@ -101,7 +104,7 @@ test('Stock: dos reintentos simultáneos reservan una vez y dos entregas al mism
 test('Stock: estado desconocido no inventa disponibilidad; restricciones impiden saldos inválidos',async()=>{
     await stock.ingresar(1,3,supply([{medicamentoId:2,cantidad:4}]));await f.db.query('UPDATE medicamentos SET estado=NULL WHERE id=2');
     const list=await service.listar({id:3},{disponibilidad:'desconocidos'});assert.equal(list.paginacion.total,1);assert.equal(list.medicamentos[0].disponibilidad,'DESCONOCIDA');assert.equal(list.resumen.desconocidos,1);
-    assert.equal((await f.repo.estadisticas(3,v.periodo({}))).indicadores.medicamentosDisponibles,1);
+    assert.equal((await f.repo.estadisticas(3,v.periodo({}))).indicadores.medicamentosDisponibles,0);
     await assert.rejects(f.db.query('UPDATE farmacia_existencias SET cantidad=-1 WHERE farmacia_id=3 AND medicamento_id=1'));
     await assert.rejects(f.db.query('UPDATE farmacia_existencias SET reservado=5 WHERE farmacia_id=3 AND medicamento_id=1'));
 });
@@ -121,11 +124,25 @@ test('Stock propio: reserva agota, ingreso repone y el reintento no duplica avis
         const {rows}=await f.db.query(`SELECT tipo,destinatario_id FROM notificaciones_farmacia
           WHERE referencia_evento LIKE 'stock:inventario:1:%' ORDER BY id`);
         assert.deepEqual(rows,[{tipo:'STOCK_AGOTADO',destinatario_id:3},{tipo:'STOCK_REPUESTO',destinatario_id:3}]);
+        assert.equal((await f.db.query("SELECT leida_at FROM notificaciones_farmacia WHERE tipo='STOCK_AGOTADO' AND referencia_evento LIKE 'stock:inventario:1:%'")).rows[0].leida_at!==null,true);
         assert.equal((await f.db.query('SELECT stock FROM medicamentos WHERE id=1')).rows[0].stock,10);
     }finally{
         if(enabled===undefined)delete process.env.FARMACIA_NOTIFICACIONES_ENABLED;
         else process.env.FARMACIA_NOTIFICACIONES_ENABLED=enabled;
     }
+});
+test('Stock en cajas: convierte ingresos, conserva unidades, calcula sobrantes y cambia disponibilidad al reabastecer',async()=>{
+    await f.db.query("INSERT INTO medicamentos(id,nombre,descripcion,presentacion,categoria_id,precio,stock,estado,unidades_por_caja,stock_minimo_cajas) VALUES(4,'Medicamento Caja','Prueba','Caja',1,0,0,'DISPONIBLE',6,2)");
+    const ingresoCajas=ingreso({referencia:'Ingreso en cajas '+randomUUID(),clave:randomUUID(),items:[{medicamentoId:4,cantidad_cajas:2}]});
+    await stock.ingresar(1,3,ingresoCajas);
+    assert.equal((await row(4)).cantidad,12);
+    let med=(await service.listar({id:3},{})).medicamentos.find(m=>m.id===4);
+    assert.deepEqual([med.stock,med.cajas_completas,med.unidades_restantes,med.stock_minimo_unidades,med.estadoInventario],[12,2,0,12,'Stock bajo']);
+    await f.db.query('UPDATE farmacia_existencias SET cantidad=13 WHERE farmacia_id=3 AND medicamento_id=4');
+    med=(await service.listar({id:3},{})).medicamentos.find(m=>m.id===4);assert.deepEqual([med.cajas_completas,med.unidades_restantes,med.estadoInventario],[2,1,'Disponible']);
+    await f.db.query('UPDATE farmacia_existencias SET cantidad=0 WHERE farmacia_id=3 AND medicamento_id=4');
+    med=(await service.listar({id:3},{})).medicamentos.find(m=>m.id===4);assert.equal(med.estadoInventario,'No disponible');
+    for(const item of [{medicamentoId:4,cantidad_cajas:0},{medicamentoId:4,cantidad:-1}])assert.throws(()=>ingreso({referencia:'invalid',clave:randomUUID(),items:[item]}),{status:400});
 });
 test('Stock: revocación retira lectura y no destruye historial',async()=>{
     await f.db.query('UPDATE eps_farmacias SET activa=false WHERE farmacia_id=3');await assert.rejects(service.listar({id:3},{}),{status:403});

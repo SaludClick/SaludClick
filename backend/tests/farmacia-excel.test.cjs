@@ -8,7 +8,7 @@ test('Excel real: dos hojas, cifras, filtros, congelación y texto sin fórmulas
     assert.deepEqual(workbook.worksheets.map(w=>w.name),['Inventario','Resumen']);
     const ws=workbook.getWorksheet('Inventario');assert.equal(ws.getCell('B2').value,rows[0].nombre);assert.equal(ws.getCell('B2').type,ExcelJS.ValueType.String);assert.equal(ws.getCell('E2').value,3);
     assert.equal(ws.views[0].ySplit,1);assert.ok(ws.autoFilter);assert.equal(ws.getCell('A1').font.bold,true);
-    const summary=workbook.getWorksheet('Resumen');assert.equal(summary.getCell('B5').value,3);assert.equal(summary.getCell('B6').value,3);assert.equal(summary.getCell('B7').value,1);assert.equal(summary.getCell('B8').value,1);assert.equal(summary.getCell('B9').value,1);
+    const summary=workbook.getWorksheet('Resumen');assert.equal(summary.getCell('B5').value,3);assert.equal(summary.getCell('B6').value,3);assert.equal(summary.getCell('B7').value,1);assert.equal(summary.getCell('B8').value,1);assert.equal(summary.getCell('B9').value,0);
 });
 test('Excel: exporta todos los resultados filtrados sin limitar a la página y admite vacíos',async()=>{
     let received;const buffer=await service.exportar({buscar:'A',disponibilidad:'agotados',pagina:'2'}, {exportar:async o=>{received=o;return [];}});

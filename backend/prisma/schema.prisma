@@ -151,6 +151,8 @@ model Medicamento {
   precio                     Decimal             @db.Decimal(10, 2)
   stock                      Int                 @default(0)
   stock_minimo               Int                 @default(0)
+  unidades_por_caja          Int?
+  stock_minimo_cajas         Int                 @default(0)
   imagen                     String?             @db.VarChar(255)
   estado                     EstadoMedicamento?  @default(DISPONIBLE)
   created_at                 DateTime?           @default(now()) @db.Timestamp(0)

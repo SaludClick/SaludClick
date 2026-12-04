@@ -78,14 +78,15 @@ export async function initFarmaciaCatalogo() {
 
     function open(med = null, scope = null) {
         form.reset();
-        show(inventarioPropio ? 'La cantidad se gestiona desde Inventario propio.' : '');
+        show(inventarioPropio ? 'Las existencias propias se registran desde Inventario.' : '');
         const originalImage = med?.imagen || '';
-        editing = med ? { id: med.id, version: scope.version, originalImage,
-            stock: med.stock, minimo: med.stock_minimo ?? 0 } : null;
+        editing = med ? { id: med.id, version: scope.version, originalImage, stock: med.stock } : null;
         get('farmaciaMedicamentoTitle').textContent = med ? 'Editar medicamento' : 'Agregar medicamento';
         for (const name of inputs) {
             if (med?.[name] != null) field(name).value = name === 'categoria_id' ? (med.categoria?.id ?? med[name]) : med[name];
         }
+        field('stock').disabled = inventarioPropio;
+        field('stock').required = !inventarioPropio;
         field('presentacion').required = !med || med.presentacion !== null;
         if (med) field('estado').value = ['DISPONIBLE','AGOTADO'].includes(med.estado) ? 'DISPONIBLE' : 'INACTIVO';
         updatePreview();
@@ -162,16 +163,16 @@ export async function initFarmaciaCatalogo() {
         if (!field('presentacion').required && !body.presentacion) body.presentacion = null;
         body.categoria_id = Number(field('categoria_id').value);
         const stock = field('stock').valueAsNumber;
-        const minimo = field('stock_minimo').valueAsNumber;
+        const stockMinimo = field('stock_minimo').valueAsNumber;
+        body.stock_minimo = stockMinimo;
         if (editing) {
             body.version = editing.version;
-            if (minimo !== editing.minimo) body.stock_minimo = minimo;
+            if (!inventarioPropio && Number.isSafeInteger(stock) && stock !== editing.stock) {
+                body.stock = stock;
+                body.stockEsperado = editing.stock;
+            }
         } else {
-            body.stock_minimo = minimo;
-        }
-        if (!inventarioPropio && (!editing || stock !== editing.stock)) {
-            body.stock = stock;
-            if (editing) body.stockEsperado = editing.stock;
+            if (!inventarioPropio) body.stock = stock;
         }
         try {
             const file = field('foto').files[0];

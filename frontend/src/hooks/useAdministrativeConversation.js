@@ -18,7 +18,7 @@ export function useAdministrativeConversation(visible=true){
                 const user=auth.getCurrentUser(),token=auth.getToken(),role=Number(user?.rol_id??user?.rol);
                 const visitor=!token,guest=visitor?visitorSession():null;
                 const signature=`${user?.id||''}:${role}:${token||guest?.token||''}`;
-                const guestApi={apiFetch:async(path,options={})=>{const response=await fetch(api.apiUrl(path),{...options,headers:{'Content-Type':'application/json',Authorization:'Vitalix '+guest.token}});const data=await response.json();if(!response.ok||data.ok===false)throw new Error(data.mensaje||'No fue posible contactar con Administracion.');return data;}};
+                const guestApi={apiFetch:async(path,options={},responseType='json')=>{const response=await fetch(api.apiUrl(path),{...options,headers:{'Content-Type':'application/json',Authorization:'Vitalix '+guest.token}});if(response.ok&&responseType==='blob')return response.blob();const data=await response.json();if(!response.ok||data.ok===false)throw new Error(data.mensaje||'No fue posible contactar con Administracion.');return data;}};
                 setIdentity(old=>old?.signature===signature?old:{signature,id:Number(user?.id),name:user?.nombre||'Cliente',enabled:visitor||(role===2&&!!token),visitor,visitorToken:guest?.token,auth,api:visitor?guestApi:api});setChecking(false);
             };
             read();for(const event of ['storage','focus','pageshow'])window.addEventListener(event,read);
@@ -32,10 +32,24 @@ export function useAdministrativeConversation(visible=true){
         const key=`saludclick_admin_pending_v1:${identity.visitor?identity.visitorToken:identity.id}`;
         /** @type {(request: unknown, key: string) => Promise<unknown>} */
         const sendIdentityPlaceholder = async () => false;
-        const ctx={identity,key,map:new Map(),caseId:null,pending:null,sending:false,syncing:false,resync:false,readMarker:'',initialized:false,older:false,revoked:false,revoking:false,socket:null,revoke:async()=>false,sendIdentity:sendIdentityPlaceholder};
+        const ctx={identity,key,map:new Map(),caseId:null,pending:null,sending:false,syncing:false,resync:false,readMarker:'',initialized:false,older:false,revoked:false,revoking:false,socket:null,revoke:async()=>false,sendIdentity:sendIdentityPlaceholder,openIdentityPdf:async()=>false};
         context.current=ctx;
         try{const pending=JSON.parse(sessionStorage.getItem(key)||'null');if(pending&&typeof pending.content==='string'&&pending.content.length<=2000&&typeof pending.key==='string'){ctx.pending=pending;setPendingContent(pending.content);}}catch{/* A draft can still be retained in memory when storage is unavailable. */}
         const current=()=>active&&context.current===ctx;
+        ctx.openIdentityPdf=async caseId=>{
+            if(!current()||ctx.revoked)return false;
+            const preview=window.open('about:blank','_blank');
+            if(!preview)throw new Error('Permite ventanas emergentes para visualizar el PDF.');
+            preview.opener=null;
+            try{
+                const path=identity.visitor
+                    ?`/api/administrativo/visitante/conversacion/documento-identidad/${encodeURIComponent(caseId)}`
+                    :`/api/administrativo/conversacion/documento-identidad/${encodeURIComponent(caseId)}`;
+                const file=await identity.api.apiFetch(path,{},'blob');
+                const url=URL.createObjectURL(new Blob([file],{type:'application/pdf'}));
+                preview.location.replace(url);setTimeout(()=>URL.revokeObjectURL(url),60000);return true;
+            }catch(error){preview.close();if(current())setError(error.message);return false;}
+        };
         const paint=()=>{if(current())setMessages([...ctx.map.values()].sort((a,b)=>a.id-b.id));};
         ctx.sync=async()=>{
             if(!current()||ctx.revoked)return;if(ctx.syncing){ctx.resync=true;return;}ctx.syncing=true;
@@ -114,5 +128,5 @@ export function useAdministrativeConversation(visible=true){
         return()=>{active=false;clearInterval(timer);socket?.disconnect();document.removeEventListener('visibilitychange',focus);if(context.current===ctx)context.current=null;};
     },[identity]);
     useEffect(()=>{if(visible)context.current?.sync?.();},[visible]);
-    return {eligible:!!identity?.enabled,enabled:!!identity?.enabled&&!!(conversation||pendingContent||sending),operational:!!identity?.enabled&&readyContext===identity&&!revoked,checking,messages,conversation,error,sending,connected,hasOlder,pendingContent,identityRequest,userId:identity?.visitor?null:identity?.id,visitor:!!identity?.visitor,revoked,revoking,revoke:()=>context.current?.revoke?.()??Promise.resolve(false),send:content=>context.current?.send(content)??Promise.resolve(false),sendIdentity:(request,key)=>context.current?.sendIdentity(request,key)??Promise.resolve(false),sync:()=>context.current?.sync?.(),loadOlder:()=>context.current?.loadOlder?.()};
+    return {eligible:!!identity?.enabled,enabled:!!identity?.enabled&&!!(conversation||pendingContent||sending),operational:!!identity?.enabled&&readyContext===identity&&!revoked,checking,messages,conversation,error,sending,connected,hasOlder,pendingContent,identityRequest,userId:identity?.visitor?null:identity?.id,visitor:!!identity?.visitor,revoked,revoking,revoke:()=>context.current?.revoke?.()??Promise.resolve(false),send:content=>context.current?.send(content)??Promise.resolve(false),sendIdentity:(request,key)=>context.current?.sendIdentity(request,key)??Promise.resolve(false),openIdentityPdf:caseId=>context.current?.openIdentityPdf?.(caseId)??Promise.resolve(false),sync:()=>context.current?.sync?.(),loadOlder:()=>context.current?.loadOlder?.()};
 }

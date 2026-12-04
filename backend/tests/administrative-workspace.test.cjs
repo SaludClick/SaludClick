@@ -83,7 +83,7 @@ test('repository scopes client cases and notifications, and binds SQL injection 
   assert.match(calls[0].sql,/c\.cliente_id=\$1/);assert.ok(calls[0].args.includes(payload));assert.ok(!calls[0].sql.includes(payload));
   await assert.rejects(repo.caseDetail(44,false,5),e=>e.status===404);
   await repo.readNotification(44,5);assert.match(calls.at(-1).sql,/destinatario_id=\$2/);assert.deepEqual(calls.at(-1).args,[5,44]);
-  await repo.markRead(44,false,5,7);const read=calls.findLast(c=>c.sql.startsWith('UPDATE administrative_messages'));assert.match(read.sql,/c\.cliente_id=\$1/);assert.deepEqual(read.args,[44,5,7,1]);
+  await repo.markRead(44,false,5,7);const read=calls.findLast(c=>c.sql.startsWith('UPDATE administrative_messages'));assert.match(read.sql,/c\.cliente_id=\$1/);assert.deepEqual(read.args,[44,5,44,7,1]);
 });
 test('account writes and audit share one transaction; passwords never enter audit fields',async()=>{
   const calls=[];const db={$queryRawUnsafe:async(sql,...args)=>{calls.push({sql,args});return sql.startsWith('INSERT INTO usuarios')?[{id:9,nombre:'Ana'}]:[];}};

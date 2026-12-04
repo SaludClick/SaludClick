@@ -5,7 +5,7 @@ const { abrirEdge } = require("./support/afiliados-edge.cjs");
 
 test("demo PostgreSQL: acceso por rol, entrega, conciliación y flujo operativo en navegador",
     { skip: process.env.SALUDCLICK_DEMO_E2E !== "1", timeout: 60000 }, async () => {
-    const base = "http://127.0.0.1:4324";
+    const base = `http://127.0.0.1:${process.env.SALUDCLICK_DEMO_WEB_PORT || 4324}`;
     const password = process.env.SALUDCLICK_DEMO_PASSWORD;
     assert.ok(password);
     const post = async (route, body, token, key, method = "POST") => {
@@ -29,7 +29,7 @@ test("demo PostgreSQL: acceso por rol, entrega, conciliación y flujo operativo 
     const admin = await login("admin@example.test");
     const pharmacy = await login("farmacia@example.test");
     const patient = await login("paciente@example.test");
-    const courier = await login("domiciliario@gmail.com");
+    let courier = await login("domiciliario@gmail.com");
     const browser = await abrirEdge();
     try {
         const { send, evaluate, until } = browser;
@@ -98,7 +98,9 @@ test("demo PostgreSQL: acceso por rol, entrega, conciliación y flujo operativo 
         const recon = await step(2, "CONCILIAR_VISITA", reconciliation, pharmacy, reconciliationKey);
         assert.deepEqual(await step(2, "CONCILIAR_VISITA", reconciliation, pharmacy, reconciliationKey), recon);
         assert.deepEqual(recon.datos.saldo, { 1: 2 });
-        await post("/api/dispensacion/farmacia/personal/6", { perfil: "DOMICILIARIO", activo: true }, pharmacy, undefined, "PUT");
+        const reactivated = await post("/api/dispensacion/farmacia/personal/6", { perfil: "DOMICILIARIO", activo: true }, pharmacy, undefined, "PUT");
+        assert.ok(reactivated.ok);
+        courier = await login("domiciliario@gmail.com");
 
         await signIn("ips@example.test", "/pages/ips.html");
         await until(() => evaluate("document.querySelector('#ipsEntidad')?.hidden === false"));
@@ -143,6 +145,30 @@ test("demo PostgreSQL: acceso por rol, entrega, conciliación y flujo operativo 
         assert.equal((await get("/api/dispensacion/solicitudes/3", pharmacy)).estado, "EN_REPARTO");
         await signIn("domiciliario@gmail.com", "/pages/domiciliario.html");
         await until(() => evaluate("document.querySelector('#visitas').textContent.includes('Entrega #3')"));
+        const assignedVisits = await get("/api/dispensacion/mis-visitas", courier);
+        const assigned = assignedVisits.find(visit => visit.solicitud_id === 3);
+        assert.ok(assigned, "El domicilio asignado debe aparecer en la cuenta del domiciliario.");
+        assert.equal((await get("/api/dispensacion/solicitudes/3", pharmacy)).estado, "EN_REPARTO");
+        await evaluate("document.querySelector('#visitas article button').click()");
+        await until(() => evaluate("document.querySelector('#visitasEnCamino').textContent.includes('Entrega #3')"));
+        const orderDocs = await get("/api/dispensacion/solicitudes/3/documentos", patient);
+        await step(3, "FIRMAR", { visita_id: orderDocs.visita_id, version: orderDocs.version,
+            tratamiento: true, recepcion: true }, patient);
+        const pdfDocument = await PDFDocument.create();
+        pdfDocument.addPage();
+        const proof = Buffer.from(await pdfDocument.save());
+        const proofBody = { visita_id: assigned.visita_id, resultado: "ENTREGADA", cedula: "00000000",
+            comprobante: { nombre: "entrega-e2e.pdf", contenido: proof.toString("base64") } };
+        await assert.rejects(step(3, "RESULTADO_VISITA", proofBody, courier), /cédula|identidad|receptor/i);
+        proofBody.cedula = "10000001";
+        const delivered = await step(3, "RESULTADO_VISITA", proofBody, courier);
+        assert.equal(delivered.datos.estado, "ENTREGADA");
+        assert.equal((await get("/api/dispensacion/mis-visitas", courier)).some(visit => visit.solicitud_id === 3), false);
+        const evidence = await get("/api/dispensacion/entregas?buscar=3", pharmacy);
+        assert.equal(evidence.entregas.filter(item => item.solicitud_id === 3).length, 1);
+        const ipsHistory = await get("/api/dispensacion/entregas?buscar=3", await login("responsable@example.test"));
+        assert.equal(ipsHistory.entregas.filter(item => item.solicitud_id === 3).length, 1);
+        assert.ok(evidence.entregas.find(item => item.solicitud_id === 3).comprobante);
     } finally {
         await browser.cerrar();
     }

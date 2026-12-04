@@ -8,11 +8,11 @@ const missing = value => value === null || value === undefined || value === '' ?
 const publicacion = estado => ['DISPONIBLE', 'AGOTADO'].includes(estado) ? 'Publicado' : 'Sin publicar';
 function disponibilidadCatalogo(med) {
     if (!Number.isInteger(med.stock) || med.stock < 0) return 'No disponible';
-    if (med.stock === 0) return 'Agotado';
-    return med.stock <= (med.stock_minimo ?? 0) ? 'Stock bajo' : 'Disponible';
+    if (med.stock === 0) return 'No disponible';
+    const minimo = med.stock_minimo ?? 0;
+    return med.stock <= minimo ? 'Stock bajo' : 'Disponible';
 }
 const stockText = value => value < 0 ? `Inválido (${value}): no utilizable` : String(value);
-
 export function initFarmaciaExistencias(tipo, { root = document, request = apiFetch, initialContext = {}, onContextChange = () => {} } = {}) {
     const section = root.querySelector(`[data-existencias="${tipo}"]`);
     if (!section) return null;
@@ -35,14 +35,69 @@ export function initFarmaciaExistencias(tipo, { root = document, request = apiFe
         part('anterior').disabled = busy || page <= 1;
         part('siguiente').disabled = busy || page >= pages;
     }
-    function summary(info) {
+    function summary(inventory, requests) {
         if (catalogo) return;
+        const info = { ...inventory, ...requests };
         for (const el of section.querySelectorAll('[data-existencias-count]')) {
             const value = info?.[el.dataset.existenciasCount];
             el.textContent = Number.isInteger(value) ? String(value) : '—';
         }
-        part('unidades-nota').hidden = !info || Number.isInteger(info.unidades);
-        part('integridad').textContent = info && (info.inconsistentes || info.desconocidos) ? `${info.inconsistentes} registros inconsistentes y ${info.desconocidos} con estado desconocido.` : '';
+        part('integridad').textContent = inventory && (inventory.inconsistentes || inventory.desconocidos) ? `${inventory.inconsistentes} registros inconsistentes y ${inventory.desconocidos} con estado desconocido.` : '';
+        part('indicadores-status').textContent = !inventory || !requests
+            ? 'No se pudieron consultar todos los indicadores de la Farmacia.'
+            : requests.solicitudesEnCamino === null ? 'El indicador de solicitudes en camino no está disponible en este entorno.' : '';
+    }
+    async function inventoryIndicators(current) {
+        if (propio) return {
+            medicamentosDisponibles: current.resumen?.disponibles,
+            unidadesDisponibles: current.resumen?.unidades,
+            stockBajo: current.resumen?.bajos,
+            agotados: current.resumen?.agotados
+        };
+        const permission = await request('/api/farmacia/medicamentos/permisos');
+        const ids = [...new Set((permission.ambitos || []).map(item => Number(item.medicamento_id)).filter(Number.isSafeInteger))];
+        const medicamentos = [];
+        for (let i = 0; i < ids.length; i += 8) {
+            const batch = await Promise.all(ids.slice(i, i + 8).map(id => request(`/api/farmacia/medicamentos/${id}`)));
+            medicamentos.push(...batch.map(item => item.medicamento));
+        }
+        const habilitados = medicamentos.filter(med => med.estado !== 'INACTIVO');
+        const disponibles = habilitados.filter(med => med.estado === 'DISPONIBLE' && med.stock > (med.stock_minimo ?? 0));
+        return {
+            medicamentosDisponibles: disponibles.length,
+            unidadesDisponibles: habilitados.filter(med => med.stock > 0 && med.estado === 'DISPONIBLE').reduce((sum, med) => sum + med.stock, 0),
+            stockBajo: habilitados.filter(med => med.estado === 'DISPONIBLE' && med.stock > 0 && med.stock <= (med.stock_minimo ?? 0)).length,
+            agotados: habilitados.filter(med => med.stock === 0 && ['DISPONIBLE', 'AGOTADO'].includes(med.estado)).length
+        };
+    }
+    async function requestIndicators() {
+        const count = async estado => {
+            const query = new URLSearchParams({ estado, pagina: '1', tamano: '1' });
+            const result = await request(`/api/farmacia/pedidos?${query}`);
+            return result.paginacion.total;
+        };
+        const [total, pendientes, atendidas, preparando, listas, entregadas, canceladas] = await Promise.all(
+            ['todas', 'PENDIENTE', 'APROBADA', 'PREPARANDO', 'LISTA', 'ENTREGADA', 'CANCELADA'].map(count)
+        );
+        const now = new Date();
+        const hasta = now.toISOString().slice(0, 10);
+        now.setUTCDate(now.getUTCDate() - 1095);
+        const desde = now.toISOString().slice(0, 10);
+        let enCamino = null;
+        try {
+            const query = new URLSearchParams({ desde, hasta });
+            const stats = await request(`/api/farmacia/dashboard/estadisticas?${query}`);
+            if (stats.disponible) enCamino = stats.operacion?.despachosActivos ?? null;
+        } catch { /* El endpoint puede estar desactivado en esta instalación. */ }
+        return {
+            solicitudesRecibidas: total,
+            solicitudesPendientes: pendientes,
+            solicitudesAtendidas: atendidas,
+            solicitudesPreparacion: preparando + listas,
+            solicitudesEnCamino: enCamino,
+            solicitudesEntregadas: entregadas,
+            solicitudesCanceladas: canceladas
+        };
     }
     async function detail(id) {
         const current = ++detailSequence;
@@ -56,13 +111,13 @@ export function initFarmaciaExistencias(tipo, { root = document, request = apiFe
             const fields = catalogo ? [
                 ['Categoría', med.categoria?.nombre], ['Presentación', med.presentacion],
                 ['Descripción', med.descripcion],
-                ['Cantidad disponible', med.stock], ['Stock mínimo', med.stock_minimo ?? 0],
+                ['Cantidad', med.stock], ['Stock mínimo', med.stock_minimo ?? 0],
                 ['Publicación', publicacion(med.estado)], ['Disponibilidad', disponibilidadCatalogo(med)]
             ] : [
                 ['Identificador', med.id], ['Categoría', med.categoria?.nombre], ['Presentación', med.presentacion],
                 ['Descripción', med.descripcion], ['Nombre genérico', med.nombre_generico], ['Principio activo', med.principio_activo],
                 ['Concentración', med.concentracion], ['Forma farmacéutica', med.forma_farmaceutica], ['Vía de administración', med.via_administracion],
-                ['Stock registrado',stockText(med.stock)],['Disponibilidad de existencias',med.stockBajo?'Stock bajo (1-5) - Disponible':availability[med.disponibilidad]],['Estado de catálogo',med.estado],['Fórmula',formula[med.requisitoFormula]],
+                ['Cantidad',stockText(med.stock)],['Stock mínimo',med.stock_minimo??0],['Existencias reservadas',med.reservado??'—'],['Disponibilidad de existencias',med.estadoInventario??availability[med.disponibilidad]],['Estado de catálogo',med.estado],['Fórmula',formula[med.requisitoFormula]],
                 ['Registro sanitario', med.registro_sanitario], ['Estado registro INVIMA', med.estado_registro_invima],
                 ['Catálogo verificado', med.catalogo_verificado ? 'Sí' : 'No'], ['CUM', med.cum], ['IUM', med.ium],
                 ['Titular del registro', med.titular_registro], ['Modalidad de comercialización', med.modalidad_comercializacion]
@@ -89,6 +144,13 @@ export function initFarmaciaExistencias(tipo, { root = document, request = apiFe
             if (formulaFilter) query.set('formula',formulaFilter.value);
             const result = await request(`${endpoint}?${query}`);
             if (current !== sequence) return;
+            if (!catalogo) {
+                const [inventoryStats, requestStats] = await Promise.all([
+                    inventoryIndicators(result).catch(() => null), requestIndicators().catch(() => null)
+                ]);
+                if (current !== sequence) return;
+                summary(inventoryStats, requestStats);
+            }
             pages = result.paginacion.paginas;
             if (page > Math.max(1, pages)) { page = Math.max(1, pages); return await load(); }
             onContextChange({ inventoryPage: page, search: search?.value.trim() ?? '', availability: availabilityFilter?.value ?? 'todas', formula: formulaFilter?.value??'todas' });
@@ -96,8 +158,8 @@ export function initFarmaciaExistencias(tipo, { root = document, request = apiFe
             const headings = [...section.querySelectorAll('thead th')];
             for (const med of result.medicamentos) {
                 const row = node('tr', '');
-                const values = catalogo ? [med.nombre, missing(med.presentacion), String(med.stock), String(med.stock_minimo??0), publicacion(med.estado), disponibilidadCatalogo(med)]
-                    : [med.nombre, Number.isInteger(med.stock) ? stockText(med.stock) : '—', Number.isInteger(med.reservado) ? String(med.reservado) : '—', med.stockBajo ? 'Stock bajo' : availability[med.disponibilidad]];
+                const values = catalogo ? [med.nombre, missing(med.presentacion), stockText(med.stock), String(med.stock_minimo??0), publicacion(med.estado), disponibilidadCatalogo(med)]
+                    : [med.nombre, Number.isInteger(med.stock) ? stockText(med.stock) : '—', String(med.stock_minimo??0), Number.isInteger(med.reservado) ? String(med.reservado) : '—', med.estadoInventario ?? (med.stockBajo ? 'Stock bajo' : availability[med.disponibilidad])];
                 for (const [index, value] of values.entries()) { const cell = node('td', value); cell.dataset.label = headings[index].textContent; row.append(cell); }
                 if (catalogo) {
                     const image = root.createElement('img');
@@ -117,9 +179,9 @@ export function initFarmaciaExistencias(tipo, { root = document, request = apiFe
                         node('small', [med.codigo_fuente || med.id, med.presentacion].filter(Boolean).join(' · '), 'inventory-meta')
                     );
                     row.firstElementChild.replaceChildren(identity);
-                    const state = node('span', values[3], 'inventory-state');
+                    const state = node('span', values[4], 'inventory-state');
                     state.dataset.stockState = med.stockBajo ? 'bajo' : med.disponibilidad;
-                    row.children[3].replaceChildren(state);
+                    row.children[4].replaceChildren(state);
                 }
                 const cell = node('td', ''), button = node('button', 'Ver detalle'); button.type = 'button'; button.dataset.medicationId = String(med.id);
                 button.setAttribute('aria-label', `Ver detalle de ${med.nombre}`); button.addEventListener('click', () => void detail(med.id)); cell.append(button); row.append(cell); list.append(row);
@@ -132,14 +194,13 @@ export function initFarmaciaExistencias(tipo, { root = document, request = apiFe
                     document.dispatchEvent(new CustomEvent('farmacia:medicamento-acciones', { detail: { med, container: buttons } }));
                 }
             }
-            summary(result.resumen);
             part('pagina').textContent = `${result.paginacion.total} registros · Página ${page} de ${Math.max(1, pages)}`;
             if (catalogo) {
                 part('paginacion').hidden = pages <= 1;
                 say(result.medicamentos.length ? '' : 'No hay medicamentos registrados.');
             } else say(result.medicamentos.length ? '' : 'No se encontraron medicamentos para estos filtros.');
         } catch (error) {
-            if (current === sequence) { list.replaceChildren(); pages = 0; if (catalogo) part('paginacion').hidden = true; summary(null); part('pagina').textContent = ''; say(error.message || 'No se pudo cargar la información.', true); }
+            if (current === sequence) { list.replaceChildren(); pages = 0; if (catalogo) part('paginacion').hidden = true; if (!catalogo) summary(null, null); part('pagina').textContent = ''; say(error.message || 'No se pudo cargar la información.', true); }
         } finally { if (current === sequence) { busy = false; list.setAttribute('aria-busy', 'false'); controls(); } }
     }
     part('form')?.addEventListener('submit', event => { event.preventDefault(); page = 1; void load(); });
@@ -154,6 +215,7 @@ export function initFarmaciaExistencias(tipo, { root = document, request = apiFe
         catch(e){message.textContent=e.message;message.setAttribute('role','alert');}finally{button.disabled=false;}
     });
     void load();
+    if (!catalogo) window.setInterval(() => { if (!document.hidden && !busy) void load(); }, 60_000);
     if (initialContext.id) void detail(initialContext.id);
     return { refresh: load };
 }

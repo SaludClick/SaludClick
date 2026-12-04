@@ -63,6 +63,20 @@ function createController({repo=getRepository(),emit=()=>{},directory,alta}={}) 
                 .set('Content-Security-Policy','sandbox').set('X-Content-Type-Options','nosniff')
                 .send(Buffer.from(document.pdf));
         }),
+        identityPdfClient:wrap(async(req,res)=>{
+            const document=await repo.identityPdfClient(actor(req),v.id(req.params.id));
+            if(!document)v.fail('Documento no encontrado.',404);
+            res.attachment(document.nombre_pdf).type('application/pdf')
+                .set('Content-Security-Policy','default-src \'none\'; sandbox').set('X-Content-Type-Options','nosniff')
+                .send(Buffer.from(document.pdf));
+        }),
+        visitorIdentityPdf:wrap(async(req,res)=>{
+            const document=await repo.identityPdfVisitor(req.visitorHash,v.id(req.params.id));
+            if(!document)v.fail('Documento no encontrado.',404);
+            res.attachment(document.nombre_pdf).type('application/pdf')
+                .set('Content-Security-Policy','default-src \'none\'; sandbox').set('X-Content-Type-Options','nosniff')
+                .send(Buffer.from(document.pdf));
+        }),
         send:wrap(async req=>{const input=v.message(req.body);return {mensaje:await repo.send(actor(req),staff(req),v.id(req.params.id),input.contenido,input.key)};},true),
         read:wrap(async req=>{const id=v.id(req.params.id),read=await repo.markRead(actor(req),staff(req),id,v.id(req.body.hasta));return {leidos:read.length,evento:{caso_id:id,cliente_id:read.cliente_id??read[0]?.cliente_id,actor_id:actor(req)}};},true),
         notifications:wrap(async req=>await repo.notifications(actor(req),v.filters(req.query))),

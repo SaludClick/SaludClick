@@ -51,12 +51,13 @@ const indicadores = [
     {[
       ['disponibles', 'Con stock libre', 'fa-boxes-stacked'],
       ['bajos', 'Con stock bajo', 'fa-triangle-exclamation'],
-      ['agotados', 'Agotados', 'fa-circle-exclamation']
+      ['agotados', 'Agotados', 'fa-circle-exclamation'],
+      ['cajas_completas', 'Cajas disponibles', 'fa-box']
     ].map(([key, label, icon]) => (
       <div><i class={`fa-solid ${icon}`} aria-hidden="true"></i><strong data-stock-metric={key}>—</strong><span>{label}</span></div>
     ))}
   </div>
-  <details><summary>Alertas de existencias bajas</summary><p>Saldo actual propio. Aviso orientativo: 1–5 unidades libres.</p><div id="farmaciaDashboardStock" role="status" aria-live="polite"></div></details></section>
+  <details open><summary>Alertas de existencias y reabastecimiento</summary><p>Saldo propio comparado con el stock mínimo convertido a unidades. Los medicamentos sin unidades por caja configuradas requieren completar ese dato.</p><div id="farmaciaDashboardStock" role="status" aria-live="polite"></div></details></section>
   <section class="farmacia-dashboard-card" aria-labelledby="farmaciaActividadTitle"><div class="farmacia-section-heading"><h2 id="farmaciaActividadTitle"><i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i> Actividad reciente</h2><a href="/pages/farmacia-solicitudes.html">Consultar solicitudes</a></div><div id="farmaciaDashboardActividad"></div></section>
   </div>
   <div class="sc-farmacia-feedback">

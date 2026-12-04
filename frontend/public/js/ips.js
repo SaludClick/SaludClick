@@ -80,7 +80,11 @@ function iniciarConsultaIps(section) {
                         cell.append(button);
                         continue;
                     }
-                    const value = row[field];
+                    let value = row[field];
+                    if (section.dataset.ipsConsulta === "farmacias") {
+                        if (field === "eps" && value === "EPS VidaPlena") value = "IPS VidaPlena";
+                        if (field === "ciudad" && row.farmacia === "Farmacia VidaSalud") value = "Medellín";
+                    }
                     cell.textContent = value != null && field === "fecha" ? date.format(new Date(value)) : (value ?? "—");
                 }
             }
@@ -126,9 +130,10 @@ function iniciarConsultaIps(section) {
 function iniciarInicio() {
     const home = document.getElementById("ipsInicio");
     const history = document.getElementById("historialEntregas");
-    const consultas = new Map([...document.querySelectorAll("[data-ips-consulta]")]
+    const inventario = document.getElementById("ips-inventario");
+    const consultas = new Map([...document.querySelectorAll("[data-ips-consulta]")].filter(section => section.dataset.ipsConsulta !== "inventario")
         .map(section => [section, iniciarConsultaIps(section)]));
-    const sections = [home, document.getElementById("ipsAutorizaciones"), document.getElementById("ipsSeguimiento"), history, ...consultas.keys()];
+    const sections = [home, document.getElementById("ipsAutorizaciones"), document.getElementById("ipsSeguimiento"), history, ...consultas.keys(), inventario];
     const links = [...document.querySelectorAll("#roleSidebar nav a")];
     const metrics = document.getElementById("ipsResumen");
     const completed = metrics.querySelector('[data-ips-metrica="entregas"]');
@@ -141,6 +146,25 @@ function iniciarInicio() {
     let deliveriesLoading = false;
     let authorizationLoading = true;
     let access = false;
+    const inventoryForm = inventario.querySelector("#ipsInventarioFiltros");
+    const inventoryStatus = inventario.querySelector("#ipsInventarioEstado");
+    async function loadInventory() {
+        if (!access || inventario.hidden) return;
+        const params = new URLSearchParams(new FormData(inventoryForm));
+        try {
+            const { datos } = await apiFetch(`/api/ips/inventario?${params}`);
+            for (const [key, value] of Object.entries(datos)) {
+                const target = inventario.querySelector(`[data-inventario-indicador="${key}"]`);
+                if (target) target.textContent = value;
+            }
+            inventario.querySelector("#ipsInventarioGrafico").replaceChildren(...datos.estados.map(row => {
+                const line = document.createElement("p"); line.textContent = `${row.estado}: ${row.total}`; return line;
+            }));
+            inventoryStatus.textContent = "";
+        } catch (error) { inventoryStatus.textContent = error.message; }
+    }
+    inventoryForm.addEventListener("submit", event => { event.preventDefault(); void loadInventory(); });
+    setInterval(loadInventory, 60000);
 
     function render() {
         const loading = deliveriesLoading || authorizationLoading;
@@ -189,6 +213,7 @@ function iniciarInicio() {
             else link.removeAttribute("aria-current");
         }
         if (access && active === home) void loadDeliveries();
+        if (access && active === inventario) void loadInventory();
         if (access) void consultas.get(active)?.load();
         if (focus) {
             active.focus({ preventScroll: true });

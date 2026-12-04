@@ -84,24 +84,56 @@ function createRepository(prisma) {
     });
     const access=(actor,staff)=>staff?'TRUE':'c.cliente_id=$1';
     async function cases(actor,staff,f) {
-        const result=await rows(`SELECT c.*,coalesce(u.nombre,'Visitante') AS cliente_nombre,coalesce(u.apellido,'') AS cliente_apellido,
-            r.nombre AS responsable_nombre,count(*) OVER()::int AS total,
-            (SELECT m.contenido FROM administrative_messages m WHERE m.caso_id=c.id ORDER BY m.id DESC LIMIT 1) AS ultimo_mensaje,
-            (SELECT count(*)::int FROM administrative_messages m LEFT JOIN usuarios sender ON sender.id=m.remitente_id WHERE m.caso_id=c.id AND m.leido_at IS NULL AND ${staff?"(sender.rol_id=2 OR m.remitente_id IS NULL)":"sender.rol_id=1"}) AS pendientes
+        const result=await rows(`WITH filtrados AS (
+            SELECT c.*,coalesce(u.nombre,'Visitante') AS cliente_nombre,coalesce(u.apellido,'') AS cliente_apellido,
+              r.nombre AS responsable_nombre,
+              (SELECT m.contenido FROM administrative_messages m JOIN administrative_cases related ON related.id=m.caso_id
+                WHERE (c.cliente_id IS NOT NULL AND related.cliente_id=c.cliente_id) OR related.id=c.id
+                ORDER BY m.id DESC LIMIT 1) AS ultimo_mensaje,
+              (SELECT count(*)::int FROM administrative_messages m JOIN administrative_cases related ON related.id=m.caso_id
+                LEFT JOIN usuarios sender ON sender.id=m.remitente_id
+                WHERE ((c.cliente_id IS NOT NULL AND related.cliente_id=c.cliente_id) OR related.id=c.id) AND m.leido_at IS NULL
+                  AND ${staff?"(sender.rol_id=2 OR m.remitente_id IS NULL)":"sender.rol_id=1"}) AS pendientes
             FROM administrative_cases c LEFT JOIN usuarios u ON u.id=c.cliente_id LEFT JOIN usuarios r ON r.id=c.responsable_id
             WHERE ${access(actor,staff)} AND ($2='' OR concat_ws(' ',c.asunto,u.nombre,u.apellido,u.correo) ILIKE '%'||$2||'%')
-            AND ($3='' OR c.estado=$3) AND ($4='' OR c.tipo=$4)
-            AND ($5::date IS NULL OR c.created_at >= $5::date) AND ($6::date IS NULL OR c.created_at < $6::date+interval '1 day')
-            AND ($9='' OR ($9='PENDIENTES' AND c.estado IN ('ABIERTA','EN_ATENCION')) OR ($9='ATENDIDAS' AND c.estado IN ('RESUELTA','CERRADA')))
-            AND $1::int>0 ORDER BY c.updated_at DESC,c.id DESC LIMIT $7 OFFSET $8`,actor,f.buscar,f.estado,f.tipo,f.desde||null,f.hasta||null,f.limit,(f.page-1)*f.limit,f.bandeja||'');
+              AND ($3='' OR c.estado=$3) AND ($4='' OR c.tipo=$4)
+              AND ($5::date IS NULL OR c.created_at >= $5::date) AND ($6::date IS NULL OR c.created_at < $6::date+interval '1 day')
+              AND ($9='' OR ($9='PENDIENTES' AND c.estado IN ('ABIERTA','EN_ATENCION')) OR ($9='ATENDIDAS' AND c.estado IN ('RESUELTA','CERRADA')))
+              AND $1::int>0
+          ), ordenados AS (
+            SELECT filtrados.*,row_number() OVER(PARTITION BY coalesce(cliente_id,-id) ORDER BY (estado IN ('ABIERTA','EN_ATENCION')) DESC,updated_at DESC,id DESC) AS rn
+            FROM filtrados
+          ), agrupados AS (
+            SELECT ordenados.*,count(*) OVER()::int AS total FROM ordenados WHERE rn=1
+          )
+          SELECT id,cliente_id,responsable_id,tipo,asunto,categoria,estado,created_at,updated_at,resuelta_at,cerrada_at,
+            cliente_nombre,cliente_apellido,responsable_nombre,ultimo_mensaje,pendientes,total
+          FROM agrupados ORDER BY updated_at DESC,id DESC LIMIT $7 OFFSET $8`,actor,f.buscar,f.estado,f.tipo,f.desde||null,f.hasta||null,f.limit,(f.page-1)*f.limit,f.bandeja||'');
         return {casos:result.map(({total,...c})=>publicCase(c)),total:result[0]?.total||0,page:f.page,limit:f.limit};
     }
     async function caseDetail(actor,staff,id,before=2147483647,identityStaff=staff) {
         const [caso]=await rows(`SELECT c.*,coalesce(u.nombre,'Visitante') AS cliente_nombre,coalesce(u.apellido,'') AS cliente_apellido FROM administrative_cases c LEFT JOIN usuarios u ON u.id=c.cliente_id WHERE c.id=$2 AND ${access(actor,staff)} AND $1::int>0`,actor,id);
         if(!caso) throw Object.assign(new Error('Atención no encontrada.'),{status:404,public:true});
-        const mensajes=(await rows(`SELECT m.id,m.caso_id,m.remitente_id,m.contenido,m.created_at,m.leido_at,coalesce(u.nombre,'Visitante') AS nombre,coalesce(u.rol_id,0) AS rol_id FROM administrative_messages m LEFT JOIN usuarios u ON u.id=m.remitente_id WHERE m.caso_id=$1 AND m.id<$2 ORDER BY m.id DESC LIMIT 100`,id,before)).reverse();
+        const mensajes=(await rows(`SELECT m.id,m.caso_id,m.remitente_id,m.contenido,m.created_at,m.leido_at,
+            coalesce(u.nombre,'Visitante') AS nombre,coalesce(u.rol_id,0) AS rol_id
+            FROM administrative_messages m JOIN administrative_cases related ON related.id=m.caso_id
+            LEFT JOIN usuarios u ON u.id=m.remitente_id
+            WHERE (($3::int IS NOT NULL AND related.cliente_id=$3) OR related.id=$1)
+              AND m.id<$2 ORDER BY m.id DESC LIMIT 100`,id,before,caso.cliente_id??null)).reverse();
+        if(mensajes.length){
+            try{
+                const files=await rows('SELECT caso_id,nombre_pdf FROM vitalix_solicitudes_identidad WHERE caso_id=ANY($1::int[])',mensajes.map(m=>m.caso_id));
+                const names=new Map(files.map(file=>[file.caso_id,file.nombre_pdf]));
+                for(const message of mensajes)message.documento_identidad=names.get(message.caso_id)??null;
+            }catch(error){
+                const cause=error.meta?.driverAdapterError?.cause,code=cause?.originalCode??error.meta?.code??error.code;
+                const message=cause?.originalMessage??error.meta?.message??error.message;
+                if(!(code==='42P01'&&(cause?.table==='vitalix_solicitudes_identidad'||/\brelation "(?:public\.)?vitalix_solicitudes_identidad" does not exist\b/.test(message))))throw error;
+                for(const message of mensajes)message.documento_identidad=null;
+            }
+        }
         const historial=await rows(`SELECT id,actor_id,accion,resultado,created_at,campos FROM administrative_audit WHERE entidad='ATENCION' AND registro_id=$1 ORDER BY id DESC LIMIT 100`,String(id));
-        const solicitud_identidad=await identityStatus(id,identityStaff);
+        const solicitud_identidad=await identityStatus(id,identityStaff,caso.cliente_id);
         return {caso:publicCase(caso),mensajes,historial,hayAnteriores:mensajes.length===100,solicitud_identidad};
     }
     async function ensureInTransaction(db,actor,data={},reopen=true,silent=false) {
@@ -216,11 +248,13 @@ function createRepository(prisma) {
         c=await reopenInTransaction(db,null,c,false,true);
         return {caso:publicCase(c),mensaje:await persistMessage(db,null,false,c,content,key,c.id)};
     });
-    const identityFields='estado,motivo';
-    const reviewFields=identityFields+',datos,nombre_pdf,validado_por,validado_at';
-    async function identityStatus(id,staff){
+    const identityFields='caso_id,estado,motivo,nombre_pdf';
+    const reviewFields=identityFields+',datos,validado_por,validado_at';
+    async function identityStatus(id,staff,clienteId=null){
         try {
-            const [request]=await rows(`SELECT ${staff?reviewFields:identityFields} FROM vitalix_solicitudes_identidad WHERE caso_id=$1`,id);
+            const [request]=await rows(`SELECT ${staff?reviewFields:identityFields} FROM vitalix_solicitudes_identidad
+                WHERE caso_id=$1 OR ($2::int IS NOT NULL AND caso_id IN (SELECT id FROM administrative_cases WHERE cliente_id=$2))
+                ORDER BY created_at DESC,caso_id DESC LIMIT 1`,id,clienteId??null);
             return request??null;
         } catch (error) {
             const cause=error.meta?.driverAdapterError?.cause;
@@ -247,6 +281,17 @@ function createRepository(prisma) {
     }
     async function identityPdf(id){
         const [document]=await rows('SELECT pdf,nombre_pdf FROM vitalix_solicitudes_identidad WHERE caso_id=$1',id);
+        return document;
+    }
+    async function identityPdfClient(actor,id){
+        const [document]=await rows(`SELECT v.pdf,v.nombre_pdf FROM vitalix_solicitudes_identidad v
+            JOIN administrative_cases c ON c.id=v.caso_id WHERE c.cliente_id=$1 AND c.id=$2`,actor,id);
+        return document;
+    }
+    async function identityPdfVisitor(visitorHash,id){
+        const [document]=await rows(`SELECT v.pdf,v.nombre_pdf FROM vitalix_solicitudes_identidad v
+            JOIN administrative_cases c ON c.id=v.caso_id
+            WHERE c.visitante_hash=$1 AND c.id=$2 AND c.visitante_expira_at>now()`,visitorHash,id);
         return document;
     }
     const reviewIdentity=(actor,id,decision,motivo)=>chatTx(async db=>{
@@ -287,11 +332,18 @@ function createRepository(prisma) {
     const markRead=(actor,staff,id,lastId)=>chatTx(async db=>{
         const [owned]=await q(db,`SELECT c.id,c.cliente_id FROM administrative_cases c WHERE c.id=$2 AND ${access(actor,staff)} AND $1::int>0 FOR UPDATE`,actor,id);
         if(!owned)throw Object.assign(new Error('Conversacion no encontrada.'),{status:404,public:true});
-        const marked=await q(db,`UPDATE administrative_messages m SET leido_at=coalesce(leido_at,clock_timestamp()) FROM administrative_cases c WHERE c.id=m.caso_id AND c.id=$2 AND ${access(actor,staff)} AND m.id<=$3 AND m.leido_at IS NULL AND (EXISTS(SELECT 1 FROM usuarios u WHERE u.id=m.remitente_id AND u.rol_id=$4) OR ($4=2 AND m.remitente_id IS NULL)) AND $1::int>0 RETURNING m.id,c.cliente_id`,actor,id,lastId,staff?2:1);
-        const [latest]=await q(db,'SELECT max(id)::int AS last_id FROM administrative_messages WHERE caso_id=$1',id);
+        const marked=await q(db,`UPDATE administrative_messages m SET leido_at=coalesce(leido_at,clock_timestamp()) FROM administrative_cases c WHERE c.id=m.caso_id
+            AND ((c.cliente_id IS NOT NULL AND c.cliente_id=$3) OR c.id=$2) AND ${access(actor,staff)}
+            AND m.id<=$4 AND m.leido_at IS NULL
+            AND (EXISTS(SELECT 1 FROM usuarios u WHERE u.id=m.remitente_id AND u.rol_id=$5) OR ($5=2 AND m.remitente_id IS NULL))
+            AND $1::int>0 RETURNING m.id,c.cliente_id`,actor,id,owned.cliente_id,lastId,staff?2:1);
+        const [latest]=await q(db,`SELECT max(m.id)::int AS last_id FROM administrative_messages m JOIN administrative_cases c ON c.id=m.caso_id
+            WHERE (c.cliente_id IS NOT NULL AND c.cliente_id=$2) OR c.id=$1`,id,owned.cliente_id??null);
         // The case lock also serializes sends: never clear a notification for a
         // newer message that was not in the transcript the reader consulted.
-        if(latest?.last_id&&lastId>=latest.last_id)await q(db,'UPDATE administrative_notifications SET leida_at=coalesce(leida_at,clock_timestamp()) WHERE caso_id=$1 AND destinatario_id=$2 AND leida_at IS NULL RETURNING id',id,actor);
+        if(latest?.last_id&&lastId>=latest.last_id)await q(db,`UPDATE administrative_notifications SET leida_at=coalesce(leida_at,clock_timestamp())
+            WHERE destinatario_id=$1 AND leida_at IS NULL AND caso_id IN
+              (SELECT id FROM administrative_cases WHERE ($2::int IS NOT NULL AND cliente_id=$2) OR id=$3) RETURNING id`,actor,owned.cliente_id??null,id);
         return Object.assign(marked,{cliente_id:owned.cliente_id});
     });
     async function notifications(actor,f) {
@@ -353,7 +405,7 @@ function createRepository(prisma) {
         ]);
         return {tipo:type,columnas:columns[type],filas:data.slice(0,1000),resumen:summary,limitado:data.length>1000,limite:1000,generadoEn:new Date().toISOString(),filtros:f};
     }
-    return {visitorConversation,visitorMessage,visitorRead,revokeVisitor,visitorCaseId,identityPdf,reviewIdentity,dashboard,users,userDetail,createUser,updateUser,cases,caseDetail,createCase,ensureConversation,reopenConversation,receiveVitalix,currentConversation,updateCase,send,markRead,notifications,readNotification,readAllNotifications,administrators,audits,settings,saveSetting,preferences,savePreferences,profile,saveProfile,passwordHash,changePassword,report,recordExport:(actor,type)=>audit(prisma,actor,'INFORME_EXPORTADO','INFORME',type,[]),recordFailure:(actor,action)=>audit(prisma,actor,action,'SEGURIDAD','0',[],'RECHAZADO')};
+    return {visitorConversation,visitorMessage,visitorRead,revokeVisitor,visitorCaseId,identityPdf,identityPdfClient,identityPdfVisitor,reviewIdentity,dashboard,users,userDetail,createUser,updateUser,cases,caseDetail,createCase,ensureConversation,reopenConversation,receiveVitalix,currentConversation,updateCase,send,markRead,notifications,readNotification,readAllNotifications,administrators,audits,settings,saveSetting,preferences,savePreferences,profile,saveProfile,passwordHash,changePassword,report,recordExport:(actor,type)=>audit(prisma,actor,'INFORME_EXPORTADO','INFORME',type,[]),recordFailure:(actor,action)=>audit(prisma,actor,action,'SEGURIDAD','0',[],'RECHAZADO')};
 }
 let instance;
 module.exports={createRepository,getRepository:()=>instance??=createRepository(require('../config/prisma'))};
