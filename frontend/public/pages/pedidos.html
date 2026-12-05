@@ -1,405 +1,48 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
 <head>
-    <script src="/api-config.js"></script>
-    <script src="/js/theme.js"></script>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
-    <title>Pedidos | SaludClick</title>
-
-    <link rel="stylesheet" href="../css/style.css">
-    <link rel="stylesheet" href="../css/pago-simulado.css">
-    <link rel="stylesheet" href="../css/medicamentos.css">
-
-    <link
-        rel="stylesheet"
-        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
-    >
-    <link rel="stylesheet" href="/css/theme.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cargar fórmulas médicas | SaludClick</title>
+  <script src="/api-config.js"></script>
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/administrative.css">
+  <link rel="stylesheet" href="/css/panel-menu.css">
+  <link rel="stylesheet" href="/css/role-dashboard.css">
+  <link rel="stylesheet" href="/css/paciente-catalogo.css">
+  <link rel="stylesheet" href="/css/paciente-panel.css">
 </head>
-
-<body class="checkout-payment-page">
-
-<header class="navbar">
-    <div class="container nav-container">
-
-        <div class="logo">
-            <i class="fa-solid fa-heart-pulse"></i>
-            <span>SaludClick</span>
-        </div>
-
-        <button
-            type="button"
-            class="menu-toggle"
-            id="menuToggle"
-            aria-label="Abrir menú"
-        >
-            <i class="fa-solid fa-bars"></i>
-        </button>
-
-        <nav id="menu">
-            <a href="dashboard.html">Inicio</a>
-            <a href="#solicitarFormula" class="active">Solicitar medicamentos</a>
-            <a href="#estadoPedido">Estado del pedido</a>
-            <a href="historial.html">Historial</a>
-            <a href="perfil.html">Perfil</a>
-        </nav>
-
-    </div>
-</header>
-
-
-<section class="checkout-hero">
-    <div class="container">
-
-        <div class="checkout-hero-content">
-
-            <div class="checkout-hero-icon">
-                <i class="fa-solid fa-file-medical" aria-hidden="true"></i>
-            </div>
-
-            <div>
-                <h1>Solicitudes de medicamentos</h1>
-
-                <p>
-                    Envía tu fórmula médica y consulta el estado de la solicitud.
-                </p>
-                <div class="patient-actions">
-                    <a class="patient-primary" href="#solicitarFormula"><i class="fa-solid fa-file-circle-plus" aria-hidden="true"></i> Cargar fórmula médica</a>
-                    <a class="patient-secondary" href="#estadoPedido"><i class="fa-solid fa-truck" aria-hidden="true"></i> Estado del pedido</a>
-                </div>
-            </div>
-
-        </div>
-
-    </div>
+<body class="ad-workspace role-dashboard patient-dashboard" data-patient-page="pedidos">
+  <main class="ad-main" hidden>
+<h1>Cargar fórmulas médicas</h1>
+<section id="solicitarFormula" class="ad-card">
+  <h2>Fórmula médica</h2><p>Adjunta tu fórmula para que la farmacia pueda tramitar la solicitud.</p>
+  <form id="nuevaSolicitudFormula" class="patient-fields">
+    <label hidden id="formulaExistenteLabel">Usar una fórmula existente <select id="formulaExistente"><option value="">Seleccionar archivo nuevo</option></select></label>
+    <label id="archivoLabel" class="patient-upload">
+      <input type="file" id="archivoSolicitudFormula" accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp" aria-labelledby="archivoAccion" aria-describedby="archivoFormatos archivoNombre" required>
+      <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
+      <span class="patient-upload-copy">
+        <strong id="archivoAccion">Seleccionar archivo</strong>
+        <span id="archivoFormatos">PDF de hasta 5 MB para solicitudes. JPG, PNG y WEBP para registro documental.</span>
+        <span id="archivoNombre" role="status">Ningún archivo seleccionado</span>
+      </span>
+    </label>
+    <button type="button" id="verSeleccion" class="ad-button" hidden>Ver archivo seleccionado</button>
+    <label hidden id="tramiteLabel">Solicitud para la fórmula <select id="tramite"></select></label>
+    <label class="patient-check" id="consentimientoLabel"><input type="checkbox" id="consentimientoFormula" required> <span id="textoConsentimiento">Autorizo a la farmacia asignada a consultar y descargar el PDF para tramitar mi solicitud.</span></label>
+    <label class="patient-check" id="descargaLabel" hidden><input type="checkbox" id="autorizarDescarga"> Permitir que la farmacia descargue la fórmula existente.</label>
+    <div><button type="submit" class="ad-primary" id="enviarFormula">Enviar solicitud</button></div>
+  </form>
+  <p id="resultadoSolicitudFormula" role="status"></p><a id="solicitudSeguimiento" class="ad-button" hidden>Consultar seguimiento</a>
 </section>
-
-
-<main class="checkout-main">
-
-    <div class="container">
-
-
-        <section class="checkout-card patient-formula" id="solicitarFormula">
-            <h2>Cargar fórmula médica</h2>
-            <form id="nuevaSolicitudFormula">
-                <div class="form-group">
-                    <label for="archivoSolicitudFormula">Fórmula en PDF (máximo 5 MB)</label>
-                    <input type="file" id="archivoSolicitudFormula" accept=".pdf,application/pdf" required>
-                </div>
-                <label class="patient-consent"><input type="checkbox" required> <span>Autorizo a la farmacia asignada a consultar y descargar esta fórmula para tramitar mi solicitud.</span></label>
-                <p><button type="submit" class="patient-primary">Enviar fórmula</button></p>
-                <p id="resultadoSolicitudFormula" role="status"></p>
-            </form>
-        </section>
-
-        <div id="compraConCarrito" hidden inert>
-        <!-- CARRITO -->
-        <section id="checkout" class="checkout-card">
-
-            <div class="checkout-card-header">
-
-                <div>
-                    <span class="checkout-kicker">
-                        <i class="fa-solid fa-cart-shopping"></i>
-                        Tu compra
-                    </span>
-
-                    <h2>Resumen del pedido</h2>
-
-                    <p>
-                        Comprueba los productos y el total antes de continuar.
-                    </p>
-                </div>
-
-                <div class="checkout-security">
-                    <i class="fa-solid fa-shield-heart"></i>
-
-                    <div>
-                        <strong>Compra segura</strong>
-                        <span>Pago simulado</span>
-                    </div>
-                </div>
-
-            </div>
-
-
-            <div class="cart-container">
-
-                <div class="cart-table-wrapper">
-
-                    <table class="checkout-cart-table">
-
-                        <thead>
-                            <tr>
-                                <th>Medicamento</th>
-                                <th>Cantidad</th>
-                                <th>Precio</th>
-                                <th>Subtotal</th>
-                            </tr>
-                        </thead>
-
-                        <tbody id="carritoPedido"></tbody>
-
-                    </table>
-
-                </div>
-
-
-                <div class="checkout-total">
-
-                    <div>
-                        <span>Total de la compra</span>
-                        <small>Impuestos y costos según configuración del pedido</small>
-                    </div>
-
-                    <strong id="totalPedido">$0</strong>
-
-                </div>
-
-            </div>
-
-        </section>
-
-
-
-        <!-- ENTREGA + PAGO -->
-        <section class="checkout-options">
-
-
-            <!-- ENTREGA -->
-            <div class="checkout-panel">
-
-                <div class="checkout-panel-header">
-
-                    <div class="checkout-panel-icon delivery-icon">
-                        <i class="fa-solid fa-truck-fast"></i>
-                    </div>
-
-                    <div>
-                        <span>01</span>
-                        <h3>Información de entrega</h3>
-                        <p>
-                            Indica cómo deseas recibir tu pedido.
-                        </p>
-                    </div>
-
-                </div>
-
-
-                <div class="form-group">
-
-                    <label for="tipoEntrega">
-                        Tipo de entrega
-                    </label>
-
-                    <div class="input-icon">
-
-                        <i class="fa-solid fa-location-dot"></i>
-
-                        <select id="tipoEntrega">
-
-                            <option value="RECOGER">
-                                Recoger en farmacia
-                            </option>
-
-                            <option value="DOMICILIO">
-                                Domicilio
-                            </option>
-
-                        </select>
-
-                    </div>
-
-                </div>
-
-
-                <div class="form-group">
-
-                    <label for="direccion">
-                        Dirección
-                    </label>
-
-                    <div class="input-icon">
-
-                        <i class="fa-solid fa-house"></i>
-
-                        <input
-                            id="direccion"
-                            type="text"
-                            placeholder="Solo para domicilio"
-                            autocomplete="street-address"
-                        >
-
-                    </div>
-
-                </div>
-
-
-                <div class="form-group">
-
-                    <label for="observaciones">
-                        Observaciones
-                    </label>
-
-                    <textarea
-                        id="observaciones"
-                        rows="4"
-                        placeholder="Información adicional para tu pedido..."
-                    ></textarea>
-
-                </div>
-
-
-                <fieldset id="formulaEnSolicitud" class="form-group" hidden>
-                    <legend>Fórmula médica para esta solicitud</legend>
-                    <label for="formulaSolicitud">PDF cargado en Mis fórmulas</label>
-                    <select id="formulaSolicitud"><option value="">Sin fórmula adjunta</option></select>
-                    <p id="estadoFormulaSolicitud" role="status"></p>
-                    <label><input id="autorizarConsultaFormula" type="checkbox" disabled>
-                        Autorizo a la farmacia asignada a consultar este PDF para esta solicitud.
-                    </label>
-                    <label><input id="autorizarDescargaFormula" type="checkbox" disabled>
-                        También autorizo la descarga del PDF original.
-                    </label>
-                    <a href="/pages/formulas.html">Cargar un PDF en Mis fórmulas</a>
-                </fieldset>
-
-                <div class="delivery-info">
-
-                    <i class="fa-solid fa-circle-info"></i>
-
-                    <span>
-                        Si seleccionas domicilio, recuerda ingresar
-                        una dirección válida.
-                    </span>
-
-                </div>
-
-            </div>
-
-
-
-            <!-- Pago compacto. Los controles internos conservan la simulación existente. -->
-            <div class="checkout-panel payment-panel sc-pay" id="pagoSimulado" data-state="ready">
-                <div class="sc-pay-heading"><span class="sc-pay-icon" aria-hidden="true"><i class="fa-regular fa-credit-card"></i></span><div><span class="sc-pay-eyebrow">02 · Finalización</span><h3>Método de pago</h3><p>Confirma tu pedido con el método de demostración.</p></div></div>
-                <ol class="sc-pay-progress" aria-label="Progreso del pago"><li data-payment-step="ready" aria-current="step">1. Revisar</li><li data-payment-step="processing">2. Procesar</li><li data-payment-step="approved">3. Comprobante</li></ol>
-                <div class="sc-pay-method"><i class="fa-regular fa-credit-card" aria-hidden="true"></i><div class="sc-pay-method-copy"><strong>Tarjeta de demostración</strong><span id="tarjetaVistaNumero">•••• •••• •••• 4242</span></div><span class="sc-pay-badge">Pago simulado</span></div>
-                <p class="sc-pay-note" role="note">Sin cargos reales. No necesitas ingresar datos bancarios.</p>
-                <div class="sc-pay-technical" hidden>
-                    <label for="escenarioPago">Escenario de prueba</label>
-                    <select id="escenarioPago" aria-describedby="ayudaEscenarioPago"><option value="aprobada">Tarjeta de prueba · aprobación</option><option value="alternativa">Segunda tarjeta de prueba · aprobación</option><option value="rechazada">Tarjeta de prueba · rechazo</option></select>
-                    <p id="ayudaEscenarioPago">Valores ficticios utilizados exclusivamente por la simulación existente.</p>
-                </div>
-                <div class="sc-pay-fields">
-                    <div class="sc-pay-field sc-pay-wide"><label for="titular">Nombre del titular de prueba</label><input id="titular" type="text" value="Titular de prueba" readonly autocomplete="off"></div>
-                    <div class="sc-pay-field sc-pay-wide"><label for="numero">Número de tarjeta de prueba</label><input id="numero" type="text" value="4242 4242 4242 4242" readonly autocomplete="off" aria-describedby="ayudaEscenarioPago"></div>
-                    <div class="sc-pay-field"><label for="vencimiento">Vencimiento</label><input id="vencimiento" type="text" value="12/30" readonly autocomplete="off"></div>
-                    <div class="sc-pay-field"><label for="cvv">CVV de prueba</label><input id="cvv" type="text" value="123" readonly autocomplete="off"></div>
-                </div>
-                <p id="estadoPago" class="sc-pay-status" role="status" aria-live="polite">Revisa tu pedido antes de confirmar el pago simulado.</p>
-            </div>
-
-        </section>
-
-
-
-        <!-- ACCIONES -->
-        <section class="checkout-final">
-
-            <div class="checkout-final-info">
-
-                <div class="checkout-final-icon">
-                    <i class="fa-solid fa-lock"></i>
-                </div>
-
-                <div>
-                    <strong>Listo para finalizar</strong>
-
-                    <p>
-                        Revisa tu información antes de confirmar
-                        el pedido.
-                    </p>
-                </div>
-
-            </div>
-
-
-            <button
-                id="pagarPedido"
-                type="button"
-                class="checkout-pay-button"
-            >
-
-                <i class="fa-solid fa-lock"></i>
-
-                <span>Confirmar pago simulado</span>
-
-                <i class="fa-solid fa-arrow-right"></i>
-
-            </button>
-
-        </section>
-
-
-        <p
-            id="mensajeCheckout"
-            class="checkout-message"
-            role="status"
-            aria-live="polite"
-        ></p>
-
-
-        <div id="resultadoPago" class="sc-pay-receipt" role="region" aria-label="Comprobante del pago simulado" tabindex="-1" hidden></div>
-
-
-
-        <!-- HISTORIAL -->
-        </div>
-        <section class="orders-history patient-tracking" id="estadoPedido" aria-labelledby="tituloEstadoPedido">
-
-            <div class="orders-history-header">
-
-                <div>
-
-                    <h2 id="tituloEstadoPedido">Estado del pedido</h2>
-
-                    <p>
-                        Consulta el avance de tus solicitudes de medicamentos.
-                    </p>
-
-                </div>
-
-                <a href="historial.html" class="history-button">
-                    Ver historial completo
-                    <i class="fa-solid fa-arrow-right"></i>
-                </a>
-
-            </div>
-
-
-            <p id="estadoSeguimiento" role="status">Consultando pedidos…</p>
-            <div id="tablaPedidos" class="patient-orders"></div>
-
-        </section>
-
-
-    </div>
-
-</main>
-
-
-<footer class="footer"><div class="container footer-container">
-<div class="footer-col"><div class="logo-footer"><i class="fa-solid fa-heart-pulse"></i><span>SaludClick</span></div><p>Tu bienestar, a un solo clic.</p></div>
-<div class="footer-col"><p><i class="fa-solid fa-location-dot"></i> Medellín - Colombia</p><p><i class="fa-solid fa-shield-halved"></i> Plataforma de demostración</p></div>
-<div class="footer-col"><p>Accesos rápidos</p><div class="redes"><a href="dashboard.html" aria-label="Inicio"><i class="fa-solid fa-house"></i></a><a href="medicamentos.html" aria-label="Medicamentos"><i class="fa-solid fa-pills"></i></a><a href="pedidos.html#estadoPedido" aria-label="Estado del pedido"><i class="fa-solid fa-truck"></i></a><a href="formulas.html" aria-label="Fórmulas"><i class="fa-solid fa-file-medical"></i></a></div></div>
-</div><div class="footer-bottom"><p>© 2026 SaludClick · Todos los derechos reservados.</p></div></footer>
-
-
-<script type="module" src="../js/pedidos.js"></script>
-<script type="module" src="../js/menu.js"></script>
-
+<section id="integracionEPS" data-eps-integration class="ad-card"><h2><i class="fa-solid fa-hospital" aria-hidden="true"></i> Integración IPS</h2><p>Consulta tu afiliación, autorizaciones y avisos del proceso IPS.</p></section>
+  </main>
+  <script type="module" src="/js/paciente-panel.js"></script>
+  <script type="module" src="/js/pedidos.js"></script>
+  <script type="module" src="/js/eps-integracion.js"></script>
 </body>
 </html>

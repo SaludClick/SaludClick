@@ -1,0 +1,639 @@
+body[data-patient-page] {
+    --patient-surface: #fff;
+    --patient-soft: #f0f7f3;
+    --patient-border: #cedfd5;
+    --patient-muted: #465e53;
+    --patient-accent: #006b4f;
+    --patient-positive: #145b42;
+    --patient-warning-bg: #fff2d9;
+    --patient-warning: #795019;
+    --patient-error-bg: #fceae6;
+    --patient-error: #8b302e;
+    --patient-gap: clamp(.75rem, 1.5vw, 1.2rem);
+}
+
+html[data-theme="dark"] body[data-patient-page] {
+    --patient-surface: var(--theme-surface);
+    --patient-soft: var(--theme-raised);
+    --patient-border: var(--theme-border);
+    --patient-muted: var(--theme-muted);
+    --patient-accent: var(--theme-link);
+    --patient-positive: #aee9c9;
+    --patient-warning-bg: #473b29;
+    --patient-warning: #ffdc9f;
+    --patient-error-bg: #4c2d2e;
+    --patient-error: #ffc5be;
+}
+
+body[data-patient-page] .ad-main {
+    padding: clamp(.55rem, 1.8vw, 1.5rem) clamp(.7rem, 2vw, 2rem) clamp(1.25rem, 3vw, 2.5rem);
+}
+
+body[data-patient-page] .ad-main > h1 {
+    color: var(--theme-text, #0f172a);
+    font-size: clamp(1.65rem, 3vw, 2.35rem);
+    line-height: 1.18;
+    letter-spacing: -.025em;
+    margin: 1.3rem 0 1rem;
+    overflow-wrap: anywhere;
+}
+
+body[data-patient-page] .ad-topbar {
+    gap: .6rem;
+    padding: .6rem .8rem;
+}
+body[data-patient-page] .ad-topbar .ad-actions {
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: .4rem;
+}
+body[data-patient-page] .ad-topbar .ad-button {
+    display: flex;
+    min-width: 44px;
+    align-items: center;
+    gap: .4rem;
+}
+body[data-patient-page] .ad-topbar #nombreUsuarioTop {
+    display: block;
+    min-width: 0;
+    max-width: min(20ch, 25vw);
+    margin: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: inherit;
+}
+body[data-patient-page] .ad-topbar :is(#logout, .saludclick-theme) { flex: 0 0 auto; }
+body[data-patient-page] .ad-topbar #logout { margin-top: 0; white-space: nowrap; }
+html[data-theme="dark"] body[data-patient-page] .ad-topbar #logout {
+    color: var(--patient-error) !important;
+    border-top-color: var(--patient-border) !important;
+}
+
+body[data-patient-page] #patientSidebar nav {
+    grid-auto-rows: minmax(44px, auto);
+    gap: .25rem;
+}
+body[data-patient-page] #patientSidebar nav a {
+    display: grid;
+    grid-template-columns: 1.25rem minmax(0, 1fr);
+    align-items: center;
+    gap: .65rem;
+    padding: .55rem .65rem;
+    border-inline-start: 3px solid transparent;
+    line-height: 1.28;
+    overflow-wrap: anywhere;
+}
+body[data-patient-page] #patientSidebar nav i {
+    margin: 0;
+    width: auto;
+    font-size: .95rem;
+}
+body[data-patient-page] #patientSidebar nav a[aria-current="page"] {
+    border-inline-start-color: #aee9c9;
+    font-weight: 700;
+}
+
+body[data-patient-page] :is(.ad-button, .ad-main button, .ad-main summary) {
+    min-height: 44px;
+    min-width: 44px;
+}
+body[data-patient-page] :is(.ad-button, .ad-main button) {
+    border-radius: .65rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+body[data-patient-page] .ad-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    text-align: center;
+}
+body[data-patient-page] :is(button, a, input, select, summary):focus-visible {
+    outline: 3px solid var(--theme-focus, #006b4f);
+    outline-offset: 3px;
+}
+
+body[data-patient-page] .patient-welcome {
+    display: block;
+    margin: var(--patient-gap) 0 0;
+    padding: clamp(1.25rem, 4vw, 2.45rem);
+}
+body[data-patient-page] .patient-welcome h1 { line-height: 1.12; overflow-wrap: anywhere; }
+body[data-patient-page] .patient-welcome p { margin: .4rem 0 0; font-size: clamp(1rem, 2vw, 1.15rem); }
+body[data-patient-page] #dashboardIdentidadEstado:empty,
+body[data-patient-page] :is(#dashboardEstado,#patientTrackingStatus,#formulaMensaje,#estadoSeguimiento,#resultadoSolicitudFormula):empty {
+    display: none;
+}
+body[data-patient-page] #resumenPaciente { margin-block: 1.25rem .55rem; }
+body[data-patient-page] .dashboard-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--patient-gap);
+    margin-block: .5rem 1rem;
+}
+body[data-patient-page] .dashboard-stats .ad-stat {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: .2rem .65rem;
+    align-items: center;
+    padding: clamp(.65rem, 1.8vw, 1.1rem);
+}
+body[data-patient-page] .dashboard-stats .ad-stat i { grid-row: span 2; margin: 0; }
+body[data-patient-page] .dashboard-stats .ad-stat span { line-height: 1.3; }
+body[data-patient-page] .dashboard-stats .ad-stat strong { margin: 0; font-size: clamp(1.35rem, 3vw, 2.15rem); }
+body[data-patient-page] .patient-quick-links {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .6rem;
+}
+body[data-patient-page] .patient-quick-links a { justify-content: flex-start; text-align: start; }
+body[data-patient-page] .patient-quick-links i { width: 1.25rem; text-align: center; }
+
+body[data-patient-page] :is(.patient-filters, .patient-fields) {
+    display: grid;
+    gap: var(--patient-gap);
+    margin-block: .75rem;
+}
+body[data-patient-page] .patient-filters {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+    align-items: end;
+}
+body[data-patient-page] :is(.patient-fields, .patient-filters) label { min-width: 0; }
+body[data-patient-page] .ad-main :is(input:not([type="checkbox"], [type="file"]), select) {
+    width: 100%;
+    min-height: 44px;
+    font-size: 1rem;
+}
+body[data-patient-page] .patient-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+}
+body[data-patient-page] .patient-fields > :not(#formulaExistenteLabel, #tramiteLabel) { grid-column: 1 / -1; }
+body[data-patient-page] .patient-fields #formulaExistenteLabel:has(+ #archivoLabel + #verSeleccion + #tramiteLabel[hidden]) { grid-column: 1 / -1; }
+body[data-patient-page] .patient-fields #verSeleccion { justify-self: start; }
+body[data-patient-page] .patient-check {
+    display: flex;
+    align-items: center;
+    gap: .7rem;
+    min-height: 44px;
+    padding: .45rem .7rem;
+    border: 1px solid var(--patient-border);
+    border-radius: .65rem;
+    cursor: pointer;
+}
+body[data-patient-page] .patient-check input {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex: 0 0 1.125rem;
+    margin: 0;
+    accent-color: var(--ad-green);
+}
+body[data-patient-page] label.patient-upload {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: .9rem;
+    border: 1px dashed var(--patient-accent);
+    border-radius: .8rem;
+    background: var(--patient-soft);
+    padding: clamp(.85rem, 2.4vw, 1.4rem);
+    cursor: pointer;
+}
+body[data-patient-page] .patient-upload input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: inherit;
+}
+body[data-patient-page] .patient-upload:focus-within {
+    outline: 3px solid var(--theme-focus, #006b4f);
+    outline-offset: 3px;
+}
+body[data-patient-page] .patient-upload i { margin-top: .15rem; color: var(--patient-accent); font-size: 1.35rem; }
+body[data-patient-page] .patient-upload-copy {
+    display: grid;
+    gap: .25rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: .95rem;
+}
+body[data-patient-page] #archivoFormatos { color: var(--patient-muted); font-weight: 400; }
+body[data-patient-page] #archivoNombre { font-size: .85rem; }
+
+body[data-patient-page] :is(#resultadoSolicitudFormula,#formulaMensaje,#estadoSeguimiento)[data-state]:not([data-state=""]):not(:empty) {
+    padding: .65rem .85rem;
+    border-radius: .65rem;
+    background: var(--patient-soft);
+    color: var(--patient-muted);
+}
+body[data-patient-page] :is(#resultadoSolicitudFormula,#formulaMensaje,#estadoSeguimiento)[data-state="error"]:not(:empty) {
+    background: var(--patient-error-bg);
+    color: var(--patient-error);
+}
+body[data-patient-page] #resultadoSolicitudFormula[data-state="success"]:not(:empty) { color: var(--patient-positive); }
+body[data-patient-page] #integracionEPS { min-width: 0; overflow-x: auto; }
+body[data-patient-page] #integracionEPS h2 i { color: var(--patient-accent); margin-inline-end: .35rem; }
+body[data-patient-page] :is(#solicitarFormula,#integracionEPS,[id^="pedido-"]) { scroll-margin-top: 7.5rem; }
+
+body[data-patient-page] .patient-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr));
+    gap: var(--patient-gap);
+}
+body[data-patient-page="seguimiento"] .patient-list { grid-template-columns: minmax(0, 1fr); }
+body[data-patient-page="ayuda-paciente"] .patient-list {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
+body[data-patient-page] .patient-list > .ad-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: .6rem;
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+body[data-patient-page] .patient-list > .ad-card > :is(.ad-actions, .ad-button):last-child { margin-top: auto; }
+body[data-patient-page] .patient-list :is(h2,p) { margin: 0; }
+body[data-patient-page] .patient-list h2 { line-height: 1.3; font-size: 1.12rem; }
+body[data-patient-page] .patient-list > section h2 i { color: var(--patient-accent); margin-inline-end: .2rem; }
+body[data-patient-page] .patient-record-heading {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    align-items: flex-start;
+    gap: .55rem;
+}
+body[data-patient-page] .patient-record-heading > :is(div,h2) { flex: 1 1 9rem; min-width: 0; }
+body[data-patient-page] :is(.patient-record-icon, .patient-empty-icon) {
+    display: inline-grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: .7rem;
+    background: var(--patient-soft);
+    color: var(--patient-accent);
+}
+body[data-patient-page] .patient-record-meta { color: var(--patient-muted); font-size: .9rem; }
+body[data-patient-page] .patient-status {
+    display: inline-block;
+    padding: .25rem .6rem;
+    border-radius: 2rem;
+    background: var(--patient-soft);
+    color: var(--patient-positive);
+    font-size: .8rem;
+    font-weight: 700;
+}
+body[data-patient-page] .patient-status:is([data-status="RECHAZADA"],[data-status="CANCELADA"]) {
+    background: var(--patient-error-bg);
+    color: var(--patient-error);
+}
+body[data-patient-page] .patient-status:is([data-status="PENDIENTE"],[data-status="DOCUMENTADA"],[data-status="PARCIAL"]) {
+    background: var(--patient-warning-bg);
+    color: var(--patient-warning);
+}
+body[data-patient-page] .patient-list details {
+    width: 100%;
+    padding-inline: .7rem;
+    border: 1px solid var(--patient-border);
+    border-radius: .65rem;
+}
+body[data-patient-page] .patient-list summary {
+    padding-block: .65rem;
+    cursor: pointer;
+    color: var(--patient-accent);
+    font-weight: 650;
+}
+body[data-patient-page] .patient-list details[open] > div { padding: .55rem 0 .75rem; border-top: 1px solid var(--patient-border); }
+
+body[data-patient-page] .patient-order-notice {
+    display: flex;
+    justify-content: flex-end;
+    margin-block: 0 var(--patient-gap);
+    gap: .5rem;
+}
+body[data-patient-page] .patient-order-notice:has(#estadoSeguimiento:not(:empty)) {
+    display: grid;
+    justify-items: start;
+    justify-content: stretch;
+    padding: clamp(.9rem, 3vw, 1.65rem);
+    border: 1px solid var(--patient-border);
+    border-radius: .9rem;
+    background: var(--patient-surface);
+}
+body[data-patient-page] .patient-order-notice:not(:has([data-state="empty"])) .patient-empty-icon { display: none; }
+body[data-patient-page] .patient-order-notice #estadoSeguimiento[data-state="empty"] {
+    padding: 0;
+    margin: 0;
+    background: transparent;
+    color: var(--theme-text, #0f172a);
+    font-size: 1.07rem;
+    font-weight: 700;
+}
+body[data-patient-page] .patient-empty-description { margin: 0 0 .35rem; color: var(--patient-muted); }
+
+body[data-patient-page] .patient-stage {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    width: 100%;
+    gap: .55rem;
+    margin: .85rem 0;
+    padding: 0;
+    list-style: none;
+}
+body[data-patient-page] .patient-stage li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .45rem;
+    padding-inline: .15rem;
+    color: var(--patient-muted);
+    text-align: center;
+    line-height: 1.35;
+}
+body[data-patient-page] .patient-stage li > i {
+    z-index: 1;
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    border: 1px solid var(--patient-border);
+    border-radius: 50%;
+    background: var(--patient-surface);
+}
+body[data-patient-page] .patient-stage li:not(:first-child)::before {
+    position: absolute;
+    top: 1rem;
+    right: 50%;
+    width: calc(100% + .55rem);
+    height: 2px;
+    background: var(--patient-border);
+    content: "";
+}
+body[data-patient-page] .patient-stage li[data-reached] { color: var(--patient-positive); }
+body[data-patient-page] .patient-stage li[data-reached]::before { background: var(--patient-accent); }
+body[data-patient-page] .patient-stage li[data-reached] i { border-color: var(--patient-accent); }
+body[data-patient-page] .patient-stage li[aria-current] { font-weight: 750; }
+body[data-patient-page] .patient-stage li[aria-current] i { background: #006b4f; border-color: #006b4f; color: #fff; }
+
+body[data-patient-page="medicamentos"] .mc-main { color: var(--theme-text, #0f172a); }
+body[data-patient-page="medicamentos"] .mc-container { width: 100%; max-width: none; }
+body[data-patient-page="medicamentos"] .mc-catalog { padding-block: 0 1.4rem; }
+body[data-patient-page="medicamentos"] .mc-filters {
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+    gap: var(--patient-gap);
+    padding: clamp(.75rem, 2vw, 1.1rem);
+    background: var(--patient-surface);
+    border-color: var(--patient-border);
+}
+body[data-patient-page="medicamentos"] .mc-filter-actions {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: .5rem;
+}
+body[data-patient-page="medicamentos"] .mc-field label { color: var(--theme-text, #0f172a); }
+body[data-patient-page="medicamentos"] .mc-section-heading {
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: .3rem .9rem;
+    margin-block: clamp(.95rem, 2vw, 1.5rem) .85rem;
+}
+body[data-patient-page="medicamentos"] .mc-section-heading h2 {
+    color: var(--theme-text, #0f172a);
+    margin: 0;
+    font-size: clamp(1.15rem, 2vw, 1.45rem);
+}
+body[data-patient-page="medicamentos"] #catalogoResultados {
+    margin: 0;
+    padding: .25rem .65rem;
+    border-radius: 1rem;
+    background: var(--patient-soft);
+    color: var(--patient-muted);
+}
+body[data-patient-page="medicamentos"] #catalogoResultados:empty { display: none; }
+body[data-patient-page="medicamentos"] .mc-grid {
+    --catalog-gap: clamp(.7rem, 1.4vw, 1.2rem);
+    --catalog-track: max(clamp(12.75rem, 15.5vw, 14rem), calc((100% - 5 * var(--catalog-gap)) / 6));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--catalog-track)), 1fr));
+    grid-auto-rows: 1fr;
+    gap: var(--catalog-gap);
+}
+body[data-patient-page="medicamentos"] .mc-grid:has(> :only-child) {
+    grid-template-columns: minmax(0, min(100%, 29rem));
+    justify-content: center;
+}
+body[data-patient-page="medicamentos"] .mc-card {
+    border-color: var(--patient-border);
+    background: var(--patient-surface);
+}
+body[data-patient-page="medicamentos"] .mc-card .mc-card-body {
+    padding: clamp(.7rem, 1.5vw, 1rem);
+}
+body[data-patient-page="medicamentos"] .mc-card h3 {
+    color: var(--theme-text, #0f172a);
+    font-size: clamp(1rem, 1.4vw, 1.2rem);
+}
+body[data-patient-page="medicamentos"] .mc-card .mc-description {
+    display: block;
+    overflow-wrap: anywhere;
+    color: var(--patient-muted);
+}
+body[data-patient-page="medicamentos"] .mc-card .mc-image {
+    height: clamp(7.5rem, 13vw, 10.5rem);
+    min-height: 0;
+    background: var(--patient-soft);
+    border-bottom-color: var(--patient-border);
+}
+body[data-patient-page="medicamentos"] .mc-card .mc-medication-image {
+    width: min(94%, 13rem);
+    height: 100%;
+    min-height: 0;
+    max-height: 9rem;
+    object-fit: contain;
+}
+body[data-patient-page="medicamentos"] .mc-main > .footer { border-radius: .85rem; overflow: hidden; }
+body[data-patient-page="medicamentos"] .mc-main > .footer :is(a,p) { overflow-wrap: anywhere; }
+
+body[data-patient-page="perfil"] .patient-profile-card {
+    width: min(100%, 58rem);
+    margin-inline: auto;
+    padding: clamp(1rem, 3vw, 2rem);
+    background: var(--patient-surface);
+}
+body[data-patient-page="perfil"] .patient-profile-card .profile-header {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin-block-end: 1.15rem;
+    padding-block-end: 1rem;
+    border-block-end: 1px solid var(--patient-border);
+}
+body[data-patient-page="perfil"] .patient-profile-card .profile-avatar {
+    display: grid;
+    place-items: center;
+    flex: 0 0 2.75rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: .65rem;
+    color: var(--patient-accent);
+    background: var(--patient-soft);
+}
+body[data-patient-page="perfil"] .profile-title { min-width: 0; }
+body[data-patient-page="perfil"] .profile-title h2 {
+    margin: 0 0 .15rem;
+    color: var(--theme-text, #0f172a);
+}
+body[data-patient-page="perfil"] :is(.profile-title p, #correoSoloLectura) { color: var(--patient-muted); }
+body[data-patient-page="perfil"] .perfil-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .85rem var(--patient-gap);
+}
+body[data-patient-page="perfil"] .perfil-grid .campo { min-width: 0; }
+body[data-patient-page="perfil"] .perfil-grid label { margin: 0 0 .3rem; }
+body[data-patient-page="perfil"] .input-icon-wrapper { position: relative; }
+body[data-patient-page="perfil"] .input-icon-wrapper i {
+    position: absolute;
+    inset: .8rem auto auto .75rem;
+    color: var(--patient-accent);
+    pointer-events: none;
+}
+body[data-patient-page="perfil"] .input-icon-wrapper input { padding-inline-start: 2.3rem; }
+body[data-patient-page="perfil"] .input-icon-wrapper input:read-only { background: var(--patient-soft); }
+body[data-patient-page="perfil"] #correoSoloLectura { display: block; margin-block-start: .3rem; }
+body[data-patient-page="perfil"] .profile-actions-wrapper {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .55rem;
+    margin-block-start: 1.2rem;
+}
+body[data-patient-page="perfil"] .profile-actions-wrapper .btn-guardar {
+    margin: 0;
+    background: #006b4f;
+    color: #fff;
+}
+body[data-patient-page="perfil"] #mensajePerfil:empty { display: none; }
+
+body[data-patient-page="perfil"] .patient-password-card { margin-block-start: var(--patient-gap); }
+body[data-patient-page="perfil"] .patient-password-card fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+body[data-patient-page="perfil"] .patient-password-fields {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
+    gap: .85rem;
+}
+body[data-patient-page="perfil"] .patient-password-input {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    gap: .35rem;
+    margin-block-start: .3rem;
+}
+body[data-patient-page="perfil"] .patient-password-strength {
+    display: grid;
+    gap: .2rem;
+    color: var(--patient-muted);
+}
+body[data-patient-page="perfil"] .patient-password-strength meter { width: min(100%, 16rem); }
+body[data-patient-page="perfil"] .patient-password-message:empty { display: none; }
+body[data-patient-page="perfil"] .patient-password-message:not(:empty) {
+    padding: .65rem .85rem;
+    border-radius: .65rem;
+    color: var(--patient-positive);
+    background: var(--patient-soft);
+}
+body[data-patient-page="perfil"] .patient-password-message[data-state="error"] {
+    color: var(--patient-error);
+    background: var(--patient-error-bg);
+}
+body[data-patient-page="formulas"] #visorFormula {
+    width: min(60rem, calc(100% - 1rem));
+    max-height: 94dvh;
+    inset: 0;
+    margin: auto;
+    padding: clamp(.65rem, 2vw, 1.3rem);
+    background: var(--patient-surface);
+    color: var(--theme-text, #0f172a);
+    border-color: var(--patient-border);
+}
+body[data-patient-page="formulas"] #visorFormulaTitulo { overflow-wrap: anywhere; }
+body[data-patient-page="formulas"] #visorFormulaContenido {
+    display: grid;
+    place-items: center;
+    margin-block: .75rem;
+}
+body[data-patient-page="formulas"] #visorFormulaContenido iframe {
+    width: 100%;
+    height: 65dvh;
+    border: 1px solid var(--patient-border);
+}
+body[data-patient-page="formulas"] #visorFormulaContenido img {
+    display: block;
+    max-width: 100%;
+    max-height: 65dvh;
+    object-fit: contain;
+}
+body[data-patient-page="perfil"] #mensajePerfil:not(:empty) {
+    margin-block: .85rem 0;
+    padding: .6rem .8rem;
+    border-radius: .65rem;
+    background: var(--patient-soft);
+    color: var(--theme-text, #0f172a);
+}
+
+@media (max-width: 1100px) {
+    body[data-patient-page="medicamentos"] .mc-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    body[data-patient-page="medicamentos"] .mc-filter-actions { grid-column: 1 / -1; justify-self: start; }
+}
+@media (max-width: 620px) {
+    body[data-patient-page="medicamentos"] .mc-filters,
+    body[data-patient-page="perfil"] .perfil-grid { grid-template-columns: minmax(0, 1fr); }
+    body[data-patient-page="medicamentos"] .mc-filter-actions { justify-self: stretch; }
+    body[data-patient-page="perfil"] .profile-actions-wrapper > button { flex: 1 1 8rem; }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+    body[data-patient-page] :is(#patientSidebar nav a,.patient-upload,.ad-button) {
+        transition: background-color .16s ease, border-color .16s ease;
+    }
+}
+@media (hover: hover) {
+    body[data-patient-page] .patient-upload:hover { border-style: solid; }
+    body[data-patient-page] .ad-button:not(.ad-primary):hover { background: var(--patient-soft); }
+}
+@media (max-width: 720px) {
+    body[data-patient-page] .patient-fields { grid-template-columns: minmax(0, 1fr); }
+    body[data-patient-page] .dashboard-stats .ad-stat {
+        grid-template-columns: minmax(0, 1fr);
+        gap: .25rem;
+    }
+    body[data-patient-page] .dashboard-stats .ad-stat i { grid-row: auto; width: 2rem; height: 2rem; }
+    body[data-patient-page] .patient-quick-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+    body[data-patient-page] .ad-topbar { padding: .55rem; }
+    body[data-patient-page] .ad-topbar .ad-actions { width: 100%; gap: .3rem; }
+    body[data-patient-page] .ad-topbar #nombreUsuarioTop { max-width: none; white-space: normal; overflow-wrap: anywhere; }
+    body[data-patient-page] .ad-topbar .ad-button { justify-content: flex-start; padding-inline: .55rem; }
+    body[data-patient-page] .ad-topbar #logout { padding-inline: .65rem; }
+    body[data-patient-page] .patient-stage {
+        grid-auto-flow: row;
+        grid-template-columns: minmax(0, 1fr);
+        gap: .5rem;
+    }
+    body[data-patient-page] .patient-stage li { flex-direction: row; text-align: start; padding: 0; }
+    body[data-patient-page] .patient-stage li:not(:first-child)::before {
+        inset: auto auto 1rem calc(1rem - 1px);
+        width: 2px;
+        height: calc(100% + .5rem);
+    }
+    body[data-patient-page="medicamentos"] .mc-section-heading { align-items: start; gap: .25rem; }
+}
+@media (max-width: 360px) {
+    body[data-patient-page] .patient-quick-links { grid-template-columns: minmax(0, 1fr); }
+}

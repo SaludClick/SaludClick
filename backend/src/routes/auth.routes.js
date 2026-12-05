@@ -6,6 +6,9 @@ const { validarJWT } = require("../middlewares/auth.middleware");
 const { farmaciaVigenteSiCorresponde } = require('../middlewares/farmacia-session.middleware');
 const { validarPerfilFarmaciaSiCorresponde } = require('../validators/farmacia-perfil.validator');
 const { requireAdmin } = require("../middlewares/admin.middleware");
+const { requireUsuario } = require("../middlewares/role.middleware");
+const { cambiarPassword } = require("../services/paciente-password.service");
+const { PublicError } = require("../utils/public-error");
 const { protegerPerfilCompartido } = require("../controllers/eps-perfil.controller");
 
 const authController = require("../controllers/auth.controller");
@@ -34,5 +37,17 @@ router.post("/restablecer", recoveryRateLimit(30), authController.restablecerPas
 // Perfil protegido
 router.get("/profile", validarJWT, protegerPerfilCompartido, farmaciaVigenteSiCorresponde, authController.profile);
 router.put("/profile", validarJWT, protegerPerfilCompartido, farmaciaVigenteSiCorresponde, validarPerfilFarmaciaSiCorresponde, authController.updateProfile);
+router.post("/paciente/password", ...requireUsuario, recoveryRateLimit(5, {
+    scope: "paciente-password",
+    identify: req => req.usuario.id
+}), async (req, res, next) => {
+    try {
+        await cambiarPassword(req.usuario, req.body);
+        res.json({ ok: true, mensaje: "Contraseña actualizada. Inicia sesión nuevamente." });
+    } catch (error) {
+        if (!(error instanceof PublicError)) return next(error);
+        res.status(error.status || 400).json({ ok: false, mensaje: error.message });
+    }
+});
 
 module.exports = router;

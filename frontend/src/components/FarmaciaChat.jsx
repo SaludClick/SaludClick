@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { farmaciaReturnUrl } from '../../public/js/farmacia-context.js';
-import { logout } from '../../public/js/auth.js';
 import '../styles/farmacia-chat.css';
 
 const apiBase = () => (window.SALUDCLICK_API_URL || '').replace(/\/+$/, '');
@@ -195,7 +194,7 @@ export default function FarmaciaChat({ embedded = false }) {
       {isStaff ? <><a href={farmaciaReturnUrl(returnTo, '#panelFarmacia')}>Panel</a><a href={farmaciaReturnUrl(returnTo, '#pedidosFarmacia')}>Pedidos</a><a href={farmaciaReturnUrl(returnTo, '#inventarioFarmacia')}>Inventario</a></> : <a href="/pages/dashboard.html">Mi panel</a>}
       <a href={window.location.pathname + window.location.search} aria-current="page">Chat</a>
       <a href="/pages/perfil.html">Perfil</a>
-      <button type="button" onClick={logout}>Cerrar sesión</button>
+      <span data-cuenta-chat />
     </nav>}
     <Container className="chat-page">
       <header className="chat-heading"><div><p className="chat-eyebrow">ATENCIÓN SALUDCLICK</p><Heading>{isStaff ? 'Chat con pacientes' : 'Chat con farmacia'}</Heading><p>{isStaff ? 'Atiende conversaciones autorizadas y conserva el contexto de tu operación.' : 'Consulta al equipo de farmacia.'}</p></div>

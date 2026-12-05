@@ -14,12 +14,16 @@ const validarRestablecimiento = (token, nuevaPassword) => {
     if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) {
         throw new PublicError("El enlace de recuperación no es válido.");
     }
+    validarPasswordPaciente(nuevaPassword);
+};
+
+function validarPasswordPaciente(nuevaPassword) {
     if (typeof nuevaPassword !== "string" || nuevaPassword.length < 8) {
         throw new PublicError("La contraseña debe tener al menos 8 caracteres.");
     }
     if (Buffer.byteLength(nuevaPassword) > 72) {
         throw new PublicError("La contraseña debe tener máximo 72 bytes.");
     }
-};
+}
 
-module.exports = { normalizarCorreo, validarRegistro, validarRestablecimiento };
+module.exports = { normalizarCorreo, validarRegistro, validarRestablecimiento, validarPasswordPaciente };

@@ -7,6 +7,13 @@ const { scanBuffer } = require("../services/private-file-scanner.service");
 const ALLOWED = new Set(["application/pdf","image/jpeg","image/png","image/webp"]);
 const MAX = 5 * 1024 * 1024;
 
+function coincideFormato(buffer, mime) {
+    return (mime === "application/pdf" && buffer.subarray(0,4).toString() === "%PDF") ||
+        (mime === "image/png" && buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) ||
+        (mime === "image/jpeg" && buffer.subarray(0,3).equals(Buffer.from([255,216,255]))) ||
+        (mime === "image/webp" && buffer.subarray(0,4).toString() === "RIFF" && buffer.subarray(8,12).toString() === "WEBP");
+}
+
 function parseBase64(input) {
     const match = String(input||"").match(/^data:([^;]+);base64,(.+)$/s);
     if (!match) throw new PublicError("El archivo enviado no tiene un formato válido.");
@@ -17,12 +24,7 @@ function parseBase64(input) {
     }
     const buffer = Buffer.from(match[2], "base64");
     if (!buffer.length || buffer.length > MAX) throw new PublicError("La fórmula debe pesar máximo 5 MB.");
-    const validMagic =
-        (mime === "application/pdf" && buffer.subarray(0,4).toString() === "%PDF") ||
-        (mime === "image/png" && buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) ||
-        (mime === "image/jpeg" && buffer.subarray(0,3).equals(Buffer.from([255,216,255]))) ||
-        (mime === "image/webp" && buffer.subarray(0,4).toString() === "RIFF" && buffer.subarray(8,12).toString() === "WEBP");
-    if (!validMagic) throw new PublicError("El contenido del archivo no coincide con su formato declarado.");
+    if (!coincideFormato(buffer, mime)) throw new PublicError("El contenido del archivo no coincide con su formato declarado.");
     return { mime, buffer };
 }
 
@@ -44,22 +46,31 @@ async function crear(req,res) {
 }
 async function listar(req,res){ try{res.json({ok:true,formulas:await repo.listarUsuario(req.usuario.id),adjuntarASolicitud:require('../config/farmacia-solicitudes').habilitadas()});}catch(e){res.status(500).json({ok:false,mensaje:"No se pudieron cargar tus fórmulas."});}}
 async function ver(req,res){
+    const noDisponible = () => res.status(404).json({ok:false,mensaje:"El documento original no está disponible."});
     try{
-        const id=Number(req.params.id); if(!Number.isInteger(id)||id<1)return res.status(400).json({ok:false,mensaje:"Fórmula inválida."});
+        const id=Number(req.params.id); if(!Number.isSafeInteger(id)||id<1||id>2147483647)return res.status(400).json({ok:false,mensaje:"Fórmula inválida."});
         const f=await repo.buscarPropia(req.usuario.id,id); if(!f)return res.status(404).json({ok:false,mensaje:"Fórmula no encontrada."});
         if (!ALLOWED.has(f.tipo_mime) || !/^[a-z0-9][a-z0-9._-]*$/i.test(f.nombre_archivo)) {
-            return res.sendStatus(404);
+            return noDisponible();
         }
-        const file = await storage.locate(f.nombre_archivo);
-        if (!file) return res.sendStatus(404);
-        res.setHeader("Content-Type",f.tipo_mime); res.setHeader("Content-Disposition",`inline; filename="${String(f.nombre_original).replace(/["\r\n]/g,"_")}"`);
+        // El GET privado confirma la existencia en la misma operación que lee los bytes.
+        const file = storage.remote() ? f.nombre_archivo : await storage.locate(f.nombre_archivo);
+        if (!file) return noDisponible();
+        const bytes = await storage.read(file);
+        if (bytes.length > MAX || !coincideFormato(bytes, f.tipo_mime)) {
+            return res.status(422).json({ok:false,mensaje:"El archivo original está dañado o su formato no coincide."});
+        }
+        res.attachment(f.nombre_original);
+        if (req.query.descarga !== '1') {
+            res.set("Content-Disposition", res.get("Content-Disposition").replace(/^attachment/, "inline"));
+        }
+        res.type(f.tipo_mime);
         res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
         res.setHeader("Cache-Control", "no-store");
-        if (storage.remote()) return await storage.send(req, res, file);
-        res.sendFile(file, { cacheControl: false });
+        return res.send(bytes);
     }catch(e){
-        res.removeHeader("Content-Disposition");
-        res.status(e.status === 503 ? 503 : 404).json({ok:false,mensaje:"No se pudo abrir la fórmula."});
+        if (e.code === 'ENOENT' || e.status === 404) return noDisponible();
+        return res.status(503).json({ok:false,mensaje:"No se pudo consultar el almacenamiento de fórmulas. Inténtalo nuevamente."});
     }
 }
 async function adminList(req,res){try{res.json({ok:true,formulas:await repo.listarAdmin()});}catch(e){res.status(500).json({ok:false,mensaje:"No se pudieron cargar las fórmulas."});}}

@@ -37,20 +37,21 @@ async function incrementRedis(key, ttlMs) {
 function createRecoveryRateLimit(limit, {
     increment = incrementRedis,
     production = process.env.NODE_ENV === "production",
-    now = Date.now
+    now = Date.now,
+    scope = "auth-rate",
+    identify = req => req.ip || req.socket?.remoteAddress || "unknown"
 } = {}) {
     const attempts = new Map();
     let nextCleanup = 0;
 
     return async (req, res, next) => {
         const instant = now();
-        const clientIp = String(req.ip || req.socket?.remoteAddress || "unknown");
-        const digest = crypto.createHash("sha256").update(clientIp).digest("hex");
+        const digest = crypto.createHash("sha256").update(String(identify(req))).digest("hex");
         res.set("Cache-Control", "no-store");
 
         if (production) {
             try {
-                const result = await increment(`saludclick:auth-rate:${digest}`, windowMs);
+                const result = await increment(`saludclick:${scope}:${digest}`, windowMs);
                 if (result.count > limit) return reject(res, Math.max(1, Math.ceil(result.ttl / 1000)));
             } catch {
                 res.set("Retry-After", "30");

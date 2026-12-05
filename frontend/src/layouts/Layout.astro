@@ -1,5 +1,5 @@
 ---
-const { title = "SaludClick", bodyClass = "" } = Astro.props;
+const { title = "SaludClick", bodyClass = "", cuentaLateral = false } = Astro.props;
 ---
 <!doctype html>
 <html lang="es">
@@ -20,5 +20,6 @@ const { title = "SaludClick", bodyClass = "" } = Astro.props;
   </head>
   <body class={bodyClass}>
     <slot />
+    {cuentaLateral && <script is:inline type="module" src="/js/cuenta-lateral-interna.js"></script>}
   </body>
 </html>

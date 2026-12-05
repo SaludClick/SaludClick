@@ -1,8 +1,11 @@
-﻿const panel = document.querySelector('[data-panel-menu]');
+﻿import { montarCuentaLateral } from './cuenta-lateral.js';
+
+const panel = document.querySelector('[data-panel-menu]');
 
 if (panel) {
     const toggle = panel.querySelector('button[aria-controls]');
     const sidebar = document.getElementById(toggle.getAttribute('aria-controls'));
+    montarCuentaLateral(sidebar, panel.querySelector('#logout, #btnLogout, #adminLogout'));
     const closeButton = sidebar.querySelector('[data-panel-close]');
     const backdrop = panel.querySelector('[data-panel-backdrop]');
     const main = panel.querySelector(':scope > :is(.admin-main, .ad-main)');

@@ -1,6 +1,6 @@
-import { checkAuthGuard, getCurrentUser, getToken, actualizarUsuarioSesion, logout } from "./auth.js";
+import { checkAuthGuard, getCurrentUser, getToken, actualizarUsuarioSesion } from "./auth.js";
 import { apiFetch } from "./api.js";
-import { estadoSolicitudFormula } from "./pedido-temporal.js";
+import { pedidoEtiqueta, progress } from "./paciente-pedidos.js";
 
 if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
     const summary = document.querySelector(".dashboard-stats");
@@ -11,32 +11,16 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
     const names = ["nombreUsuarioTop"];
     const tracking = document.getElementById("patientTracking");
     const trackingStatus = document.getElementById("patientTrackingStatus");
-    const stages = ["Recibido", "Preparado", "Enviado", "Entregado"];
-    document.getElementById("logout").addEventListener("click", logout);
-
     function showLatestOrder(orders) {
+        tracking.replaceChildren();
         const order = orders[0];
         trackingStatus.textContent = order ? "" : "Todavía no tienes pedidos para seguir.";
         if (!order) return;
-        const legacy = { PENDIENTE: "Recibido", APROBADA: "Recibido", PREPARANDO: "En preparación",
-            LISTA: "Preparado", ENTREGADA: "Entregado", CANCELADA: "Cancelado" };
-        const status = order.solo_formula ? estadoSolicitudFormula(order.estado_dispensacion) : legacy[order.estado];
         const title = document.createElement("p");
-        title.textContent = `Pedido #${order.id} · ${status || "Estado por confirmar"}`;
+        title.textContent = `Pedido #${order.id} · ${pedidoEtiqueta(order)}`;
         tracking.append(title);
-        const index = stages.indexOf(status);
-        if (index < 0) return;
-        const progress = document.createElement("ol");
-        progress.className = "role-progress";
-        progress.setAttribute("aria-label", "Etapas del pedido");
-        stages.forEach((stage, position) => {
-            const step = document.createElement("li");
-            step.textContent = stage;
-            step.toggleAttribute("data-reached", position <= index);
-            if (position === index) step.setAttribute("aria-current", "step");
-            progress.append(step);
-        });
-        tracking.append(progress);
+        const stages = progress(order);
+        if (stages) tracking.append(stages);
     }
     let generation = 0;
     let controller;
@@ -59,7 +43,7 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
         trackingStatus.textContent = "Consultando tus pedidos…";
         for (const id of fields) text(id, "—");
         for (const id of names) text(id, "Usuario");
-        text("bienvenida", "Bienvenido");
+        text("bienvenida", "Hola");
         identity?.setAttribute("aria-busy", "true");
         if (identityStatus) identityStatus.hidden = true;
     }
@@ -74,11 +58,11 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
         }
         state("expired", "Tu sesión expiró. Inicia sesión nuevamente.");
     }
-    async function load() {
+    async function load(background = false) {
         const request = ++generation;
         controller?.abort();
         controller = new AbortController();
-        clear();
+        if (!background) clear();
         const token = getToken();
         const user = getCurrentUser();
         if (!token) {
@@ -87,7 +71,7 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
             return;
         }
         if (!checkAuthGuard()) return;
-        state("loading", "Cargando información...");
+        if (!background) state("loading", "Cargando información...");
         const sessionId = user?.id;
         const current = () => request === generation && token === getToken() && sessionId === getCurrentUser()?.id;
         const [profile, statistics, orders] = await Promise.allSettled([
@@ -119,8 +103,11 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
             if (!invalidIdentity) {
                 actualizarUsuarioSesion({ ...user, ...verified });
                 for (const field of names) text(field, verified.nombre);
-                text("bienvenida", "¡Bienvenido, " + verified.nombre + "!");
-                if (identityStatus) identityStatus.textContent = "Sesión iniciada como";
+                const firstName = verified.nombre.trim().split(/\s+/u)[0].toLocaleLowerCase("es");
+                const displayName = firstName.replace(/(^|[-’'])(\p{L})/gu, (_, separator, letter) =>
+                    separator + letter.toLocaleUpperCase("es"));
+                text("bienvenida", "¡Hola, " + displayName + "!");
+                if (identityStatus) identityStatus.textContent = "";
             }
         }
         if (profile.status === "rejected" || invalidIdentity) {
@@ -154,9 +141,10 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
             state("error", "Resumen cargado, pero no se pudo verificar tu identidad. Vuelve a cargar la página.");
             return;
         }
-        state(empty ? "empty" : "loaded", empty ? "Todavía no tienes pedidos ni fórmulas registradas." : "");
+        state(empty ? "empty" : "loaded", empty ? "Todavía no tienes pedidos ni fórmulas registradas." : counts[2] === 0 ? "No tienes pedidos activos." : "");
     }
     load();
+    window.setInterval(() => { if (!document.hidden) void load(true); }, 15000);
     window.addEventListener("pageshow", event => { if (event.persisted) load(); });
     window.addEventListener("storage", event => {
         if (event.key === null || ["saludclick_token", "saludclick_user"].includes(event.key)) load();

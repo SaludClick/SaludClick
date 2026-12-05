@@ -1,112 +1,38 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
 <head>
-    <script src="/api-config.js"></script>
-    <script src="/js/theme.js"></script>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Fórmulas médicas | SaludClick</title>
-    <link rel="stylesheet" href="../css/style.css">
-    <link rel="stylesheet" href="../css/formula-share.css">
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
-    <link rel="stylesheet" href="/css/theme.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mis fórmulas médicas | SaludClick</title>
+  <script src="/api-config.js"></script>
+  <script src="/js/theme.js"></script>
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <link rel="stylesheet" href="/css/theme.css">
+  <link rel="stylesheet" href="/css/administrative.css">
+  <link rel="stylesheet" href="/css/panel-menu.css">
+  <link rel="stylesheet" href="/css/role-dashboard.css">
+  <link rel="stylesheet" href="/css/paciente-catalogo.css">
+  <link rel="stylesheet" href="/css/paciente-panel.css">
 </head>
-<body>
-    <header class="navbar">
-        <div class="container nav-container">
-            <a href="dashboard.html" class="logo">
-                <i class="fa-solid fa-heart-pulse"></i>
-                <span>SaludClick</span>
-            </a>
-            <button class="menu-toggle" id="menuToggle" type="button" aria-label="Abrir menú">
-                <i class="fa-solid fa-bars"></i>
-            </button>
-            <nav class="main-nav" id="menu" aria-label="Menú">
-                <a class="nav-link" href="dashboard.html"><i class="fa-solid fa-house"></i> Inicio</a>
-                <a class="nav-link" href="pedidos.html#solicitarFormula">Solicitar medicamentos</a>
-                <a class="nav-link" href="pedidos.html#estadoPedido">Estado del pedido</a>
-                <a class="nav-link active" href="formulas.html"><i class="fa-solid fa-file-medical"></i> Fórmulas</a>
-                <a class="nav-link" href="historial.html"><i class="fa-solid fa-clock-rotate-left"></i> Historial</a>
-                <a class="nav-link" href="perfil.html"><i class="fa-solid fa-user"></i> Perfil</a>
-                <button class="nav-link logout-link" id="logout" type="button">
-                    <i class="fa-solid fa-right-from-bracket"></i> Cerrar sesión
-                </button>
-            </nav>
-        </div>
-    </header>
-
-    <main class="page-content">
-        <div class="container">
-            <section class="page-header">
-                <span class="badge">Documentos de salud</span>
-                <h1>Mis fórmulas médicas</h1>
-                <p>Carga y consulta tus fórmulas desde cualquier dispositivo. Los archivos se almacenan de forma privada.</p>
-            </section>
-
-            <section class="card formula-upload-card">
-                <h2><i class="fa-solid fa-cloud-arrow-up"></i> Cargar nueva fórmula</h2>
-                <form id="formulaForm">
-                    <label>Nombre o referencia
-                        <input id="formulaNombre" required maxlength="180" placeholder="Ej. Fórmula control septiembre">
-                    </label>
-                    <label>Descripción (opcional)
-                        <textarea id="formulaDescripcion" maxlength="500" placeholder="Observaciones para identificarla"></textarea>
-                    </label>
-                    <label>Archivo <small>PDF, JPG, PNG o WEBP · máximo 5 MB</small>
-                        <input id="formulaArchivo" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required>
-                    </label>
-                    <button class="btn-primary" type="submit">
-                        <i class="fa-solid fa-upload"></i> Cargar fórmula
-                    </button>
-                    <p id="formulaMensaje" role="status" aria-live="polite"></p>
-                </form>
-            </section>
-
-            <section class="card">
-                <div class="section-heading">
-                    <div>
-                        <h2>Mis documentos</h2>
-                        <p>Abre una fórmula para verla sin exponerla públicamente.</p>
-                    </div>
-                    <button id="recargarFormulas" class="btn-outline" type="button">
-                        <i class="fa-solid fa-rotate"></i> Actualizar
-                    </button>
-                </div>
-                <div id="listaFormulas" class="formula-grid"></div>
-            </section>
-        </div>
-    </main>
-
-    <footer class="footer">
-        <div class="container footer-container">
-            <div class="footer-col">
-                <div class="logo-footer">
-                    <i class="fa-solid fa-heart-pulse"></i>
-                    <span>SaludClick</span>
-                </div>
-                <p>Tu bienestar, a un solo clic.</p>
-            </div>
-            <div class="footer-col">
-                <p><i class="fa-solid fa-location-dot"></i> Medellín - Colombia</p>
-                <p><i class="fa-solid fa-lock"></i> Documentos privados</p>
-            </div>
-            <div class="footer-col">
-                <p>Accesos</p>
-                <div class="redes">
-                    <a href="dashboard.html"><i class="fa-solid fa-house"></i></a>
-                    <a href="medicamentos.html"><i class="fa-solid fa-pills"></i></a>
-                    <a href="pedidos.html#estadoPedido" aria-label="Estado del pedido"><i class="fa-solid fa-truck"></i></a>
-                </div>
-            </div>
-        </div>
-        <div class="footer-bottom">
-            <p>© 2026 SaludClick · Plataforma de demostración.</p>
-        </div>
-    </footer>
-
-    <!-- Scripts -->
-    <script type="module" src="../js/menu.js"></script>
-    <script type="module" src="../js/formulas.js"></script>
-    <script type="module" src="../js/main.js"></script>
+<body class="ad-workspace role-dashboard patient-dashboard" data-patient-page="formulas">
+  <main class="ad-main" hidden>
+<h1>Mis fórmulas médicas</h1>
+<section class="ad-card">
+  <div class="ad-actions"><a class="ad-button ad-primary" href="pedidos.html#solicitarFormula">Cargar fórmula médica</a><button type="button" id="recargarFormulas">Actualizar</button></div>
+  <div class="patient-filters"><label>Buscar por nombre o número <input id="buscarFormula" type="search"></label><label>Estado <select id="estadoFormula"><option value="">Todos</option></select></label><label>Fecha de carga <input id="fechaFormula" type="date"></label><label>Orden <select id="ordenFormula"><option value="desc">Más recientes</option><option value="asc">Más antiguas</option></select></label></div>
+  <p id="formulaMensaje" role="status"></p>
+</section><div id="listaFormulas" class="patient-list"></div>
+<dialog id="visorFormula" aria-labelledby="visorFormulaTitulo">
+  <h2 id="visorFormulaTitulo"></h2>
+  <div id="visorFormulaContenido"></div>
+  <div class="ad-actions">
+    <a id="visorFormulaAbrir" class="ad-button" target="_blank" rel="noopener">Abrir original en otra pestaña</a>
+    <form method="dialog"><button type="submit" autofocus>Cerrar</button></form>
+  </div>
+</dialog>
+  </main>
+  <script type="module" src="/js/paciente-panel.js"></script>
+  <script type="module" src="/js/formulas.js"></script>
 </body>
 </html>

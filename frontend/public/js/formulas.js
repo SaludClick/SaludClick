@@ -1,17 +1,135 @@
-import {checkAuthGuard,initAuth,getToken} from "./auth.js";
-import {apiFetch,apiUrl} from "./api.js";
-if(checkAuthGuard()) document.addEventListener("DOMContentLoaded",()=>{
- initAuth();
- const form=document.getElementById("formulaForm"), fileInput=document.getElementById("formulaArchivo"), msg=document.getElementById("formulaMensaje"), list=document.getElementById("listaFormulas");
- const fmt=n=>n<1024*1024?`${(n/1024).toFixed(0)} KB`:`${(n/1024/1024).toFixed(2)} MB`;
- async function cargar(){list.innerHTML="<p>Cargando...</p>";try{const {formulas}=await apiFetch("/api/formulas");if(!formulas.length){list.innerHTML="<div class='empty-state'><i class='fa-solid fa-file-circle-plus'></i><h3>Aún no tienes fórmulas</h3><p>Carga tu primera fórmula médica para verla aquí.</p></div>";return;}list.innerHTML="";formulas.forEach(f=>{const el=document.createElement("article");el.className="formula-card";el.innerHTML=`<div class="formula-icon"><i class="fa-solid ${f.tipo_mime==="application/pdf"?"fa-file-pdf":"fa-file-image"}"></i></div><div><h3>${escapeHtml(f.nombre)}</h3><p>${escapeHtml(f.descripcion||"Sin descripción")}</p><small>${fmt(Number(f.tamano))} · ${new Date(f.created_at).toLocaleDateString("es-CO")}</small></div><div class="formula-actions"><span class="status-badge">${escapeHtml(f.estado)}</span><button type="button" class="btn-primary" data-id="${f.id}"><i class="fa-solid fa-eye"></i> Ver</button></div>`;el.querySelector("button").addEventListener("click",async()=>{try{const r=await fetch(apiUrl(`/api/formulas/${f.id}`),{headers:{Authorization:`Bearer ${getToken()}`}});if(!r.ok)throw new Error("No se pudo abrir la fórmula.");const blob=await r.blob();const url=URL.createObjectURL(blob);const w=window.open(url,"_blank");if(!w)throw new Error("El navegador bloqueó la ventana. Permite ventanas emergentes.");setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(e){msg.textContent=e.message;}});const share=document.createElement('form');share.className='formula-share';
-const label=document.createElement('label');label.textContent='Vincular a mi solicitud: ';const number=document.createElement('input');number.type='number';number.min='1';number.max='2147483647';number.required=true;number.placeholder='Número de solicitud';number.setAttribute('aria-label','Número de solicitud para vincular la fórmula');label.append(number);
-const consent=document.createElement('button');consent.type='submit';consent.textContent='Autorizar consulta a la farmacia asignada';
-const allow=document.createElement('input');allow.type='checkbox';const allowLabel=document.createElement('label');allowLabel.append(allow,document.createTextNode(' Permitir descarga a la farmacia asignada'));
-const status=document.createElement('p');status.setAttribute('role','status');share.append(label,allowLabel,consent,status);
-share.addEventListener('submit',async event=>{event.preventDefault();if(!share.reportValidity())return;consent.disabled=true;try{await apiFetch(`/api/formulas/${Number(f.id)}/solicitud/${Number(number.value)}`,{method:'POST',body:JSON.stringify({permiteDescarga:allow.checked})});status.textContent='Fórmula vinculada a tu solicitud. Esto no aprueba ni modifica la prescripción.';}catch(error){status.textContent=error.message;}finally{consent.disabled=false;}});
-el.append(share);list.append(el);});}catch(e){list.innerHTML=`<p class="error-text">${escapeHtml(e.message)}</p>`;}}
- function escapeHtml(v){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));}
- form.addEventListener("submit",async e=>{e.preventDefault();msg.textContent="";const file=fileInput.files[0];if(!file)return;if(file.size>5*1024*1024){msg.textContent="El archivo supera 5 MB.";return;}const allowed=["application/pdf","image/jpeg","image/png","image/webp"];if(!allowed.includes(file.type)){msg.textContent="Formato no permitido.";return;}const reader=new FileReader();reader.onload=async()=>{try{const r=await apiFetch("/api/formulas",{method:"POST",body:JSON.stringify({nombre:document.getElementById("formulaNombre").value,descripcion:document.getElementById("formulaDescripcion").value,archivo:reader.result})});msg.textContent=r.mensaje;form.reset();cargar();}catch(err){msg.textContent=err.message;}};reader.readAsDataURL(file);});
- document.getElementById("recargarFormulas").addEventListener("click",cargar);cargar();
-});
+import { pacienteAutorizado } from './paciente-panel.js';
+import { apiFetch } from './api.js';
+import { documentTypes, downloadDocument, formulaBlob } from './paciente-documentos.js';
+import { localDate, patientDate } from './paciente-pedidos.js';
+
+if (pacienteAutorizado()) {
+    const byId = id => document.getElementById(id);
+    const list = byId('listaFormulas');
+    const message = byId('formulaMensaje');
+    const viewer = byId('visorFormula');
+    const preview = byId('visorFormulaContenido');
+    const open = byId('visorFormulaAbrir');
+    const filters = ['buscarFormula', 'estadoFormula', 'fechaFormula', 'ordenFormula'].map(byId);
+    let formulas = [];
+    let reuse = false;
+    let loading = false;
+    let viewing = false;
+    let objectUrl;
+    let openedSeparately;
+
+    open.addEventListener('click', () => { openedSeparately = true; });
+    viewer.addEventListener('close', () => {
+        preview.replaceChildren();
+        open.removeAttribute('href');
+        const url = objectUrl;
+        objectUrl = undefined;
+        if (openedSeparately) window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+        else if (url) URL.revokeObjectURL(url);
+    });
+
+    async function view(formula) {
+        if (viewing || viewer.open) return;
+        viewing = true;
+        try {
+            const blob = await formulaBlob(formula.id);
+            if (!blob.size || !documentTypes.has(blob.type)) {
+                throw new Error('El original no es un documento válido para visualizar.');
+            }
+            const pdf = blob.type === 'application/pdf';
+            const element = document.createElement(pdf ? 'iframe' : 'img');
+            if (pdf) element.title = formula.nombre;
+            else element.alt = formula.nombre;
+            objectUrl = URL.createObjectURL(blob);
+            openedSeparately = false;
+            element.src = objectUrl;
+            preview.replaceChildren(element);
+            open.href = objectUrl;
+            byId('visorFormulaTitulo').textContent = formula.nombre;
+            viewer.showModal();
+        } finally {
+            viewing = false;
+        }
+    }
+
+    function node(tag, value, cls) {
+        const element = document.createElement(tag);
+        element.textContent = value;
+        if (cls) element.className = cls;
+        return element;
+    }
+
+    function action(label, run) {
+        const button = node('button', label);
+        button.type = 'button';
+        button.addEventListener('click', async () => {
+            button.disabled = true;
+            message.textContent = '';
+            try { await run(); } catch (error) { message.dataset.state = 'error'; message.textContent = error.message; }
+            finally { button.disabled = false; }
+        });
+        return button;
+    }
+
+    function card(formula) {
+        const item = node('article', '', 'ad-card patient-record');
+        const heading = node('header', '', 'patient-record-heading');
+        const icon = node('i', '', 'fa-solid fa-file-medical patient-record-icon');
+        icon.setAttribute('aria-hidden', 'true');
+        const identity = node('div', '');
+        identity.append(node('h2', formula.nombre), node('p', 'Fórmula #' + formula.id, 'patient-record-meta'));
+        const status = node('p', formula.estado, 'patient-status');
+        status.dataset.status = formula.estado;
+        heading.append(icon, identity, status);
+        item.append(heading);
+        if (patientDate(formula.created_at)) item.append(node('p', 'Cargada · ' + patientDate(formula.created_at), 'patient-record-meta'));
+        if (formula.descripcion) item.append(node('p', formula.descripcion));
+        const actions = node('div', '', 'ad-actions');
+        actions.append(action('Ver documento', () => view(formula)),
+            action('Descargar', () => downloadDocument(formula.id, formula.nombre)));
+        if (reuse) {
+            const link = node('a', 'Usar fórmula existente', 'ad-button');
+            link.href = '/pages/pedidos.html?formula=' + formula.id + '#solicitarFormula';
+            actions.append(link);
+        }
+        item.append(actions);
+        return item;
+    }
+
+    function render() {
+        if (loading) return;
+        const [search, state, date, order] = filters;
+        const query = search.value.trim().replace(/^#/, '').toLocaleLowerCase('es');
+        const visible = formulas.filter(formula => (String(formula.id).includes(query) || formula.nombre.toLocaleLowerCase('es').includes(query))
+            && (!state.value || formula.estado === state.value) && (!date.value || localDate(formula.created_at) === date.value));
+        visible.sort((a, b) => (order.value === 'asc' ? 1 : -1) * ((new Date(a.created_at) - new Date(b.created_at)) || a.id - b.id));
+        list.replaceChildren(...visible.map(card));
+        message.dataset.state = visible.length ? '' : 'empty';
+        message.textContent = visible.length ? '' : formulas.length ? 'No hay fórmulas que coincidan con los filtros.' : 'Aún no tienes fórmulas registradas.';
+    }
+
+    async function load() {
+        if (loading) return;
+        loading = true;
+        message.dataset.state = 'loading';
+        message.textContent = 'Cargando fórmulas médicas…';
+        list.setAttribute('aria-busy', 'true');
+        try {
+            const response = await apiFetch('/api/formulas');
+            if (!Array.isArray(response.formulas)) throw new Error('No se pudieron consultar las fórmulas.');
+            formulas = response.formulas;
+            reuse = response.adjuntarASolicitud === true;
+            const selected = filters[1].value;
+            const states = [...new Set(formulas.map(formula => formula.estado))].sort();
+            filters[1].replaceChildren(new Option('Todos', ''), ...states.map(state => new Option(state)));
+            if (states.includes(selected)) filters[1].value = selected;
+            loading = false;
+            render();
+        } catch (error) { message.dataset.state = 'error'; message.textContent = error.message; }
+        finally { loading = false; list.removeAttribute('aria-busy'); }
+    }
+
+    for (const filter of filters) filter.addEventListener('input', render);
+    byId('recargarFormulas').addEventListener('click', load);
+    void load();
+}

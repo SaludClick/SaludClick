@@ -4,7 +4,11 @@ import { apiFetch } from "./api.js";
 if (checkAuthGuard()) {
     const estado = document.getElementById("constanciaEstado");
     const form = document.getElementById("confirmarEntrega");
-    const id = new URLSearchParams(location.search).get("solicitud");
+    const params = new URLSearchParams(location.search);
+    const id = params.get("solicitud");
+    const back = document.getElementById("constanciaVolver");
+    if (params.get("desde") === "historial") back.href = "/pages/historial.html" + (/^[1-9]\d{0,9}$/.test(id || "") ? "#pedido-" + id : "");
+    else if (/^[1-9]\d{0,9}$/.test(id || "")) back.href = "/pages/seguimiento.html?pedido=" + id + "#pedido-" + id;
     if (/^[1-9]\d{0,9}$/.test(id || "")) {
         void cargar(id);
         void cargarAdjuntos(id);

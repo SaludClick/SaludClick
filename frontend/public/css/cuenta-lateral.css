@@ -1,0 +1,96 @@
+.sc-sidebar-con-cuenta { display: flex; flex-direction: column; }
+.sc-sidebar-con-cuenta > * { flex-shrink: 0; }
+.sc-sidebar-con-cuenta > nav {
+    position: static;
+    min-height: auto;
+    background: transparent;
+    box-shadow: none;
+}
+
+.sc-cuenta-lateral {
+    display: grid;
+    gap: 12px;
+    margin-top: auto;
+    padding: 16px 4px 0;
+    border-top: 1px solid rgb(220 241 229 / 22%);
+    color: #d3e2da;
+    font: 13px/1.4 system-ui, sans-serif;
+}
+.sc-sidebar-con-cuenta > footer + .sc-cuenta-lateral { margin-top: 0; }
+.sc-cuenta-lateral[hidden] { display: none; }
+.sc-cuenta-identidad { display: flex; align-items: center; min-width: 0; gap: 10px; }
+.sc-cuenta-avatar {
+    display: grid;
+    flex: 0 0 36px;
+    height: 36px;
+    place-items: center;
+    border: 1px solid rgb(220 241 229 / 18%);
+    border-radius: 50%;
+    background: #107555;
+    color: #d4f3e2;
+}
+.sc-cuenta-texto { display: grid; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
+.sc-cuenta-texto strong { color: #fff; font-size: 13px; }
+.sc-cuenta-texto small { color: #bed9cc; font-size: 11px; }
+/* Supera los estilos heredados del botón #logout en el panel de Farmacia. */
+:is(#farmaciaApp, .sc-sidebar-con-cuenta) .sc-cuenta-lateral button:is(#logout, .sc-cuenta-salir) {
+    display: flex;
+    min-height: 44px;
+    width: 100%;
+    align-items: center;
+    gap: 11px;
+    margin: 0;
+    padding: 0 10px;
+    border: 1px solid #ffffff32 !important;
+    border-radius: 10px;
+    background: transparent !important;
+    color: #d3e9e1 !important;
+    font: 650 13px/1.4 system-ui, sans-serif;
+    text-align: start;
+    cursor: pointer;
+}
+:is(#farmaciaApp, .sc-sidebar-con-cuenta) .sc-cuenta-lateral button:is(#logout, .sc-cuenta-salir):hover {
+    background: rgb(255 255 255 / 10%) !important;
+}
+.sc-cuenta-lateral .sc-cuenta-salir:focus-visible, .sc-cuenta-toggle:focus-visible {
+    outline: 2px solid #8ed8b7;
+    outline-offset: 2px;
+}
+.sc-cuenta-lateral .sc-cuenta-salir i { width: 19px; text-align: center; color: inherit !important; }
+
+.sc-cuenta-dialog[open] {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(18rem, calc(100% - 2.75rem));
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: #06382f;
+    color: #fff;
+    overflow-y: auto;
+}
+.sc-cuenta-dialog::backdrop { background: rgb(9 43 36 / 58%); }
+.sc-cuenta-auxiliar { min-height: 100%; padding: 16px; gap: 16px; box-sizing: border-box; }
+.sc-cuenta-marca { font: 700 19px/1.4 system-ui, sans-serif; }
+.sc-cuenta-toggle {
+    display: inline-grid;
+    min-width: 44px;
+    min-height: 44px;
+    place-items: center;
+    border: 1px solid var(--theme-border, #92ad9f);
+    border-radius: 10px;
+    background: var(--theme-surface, #fff);
+    color: var(--theme-text, #06382f);
+    font-size: 20px;
+    cursor: pointer;
+}
+.sc-cuenta-auxiliar .sc-cuenta-toggle { background: transparent; color: #fff; }
+
+@media (max-width: 720px) {
+    body[data-client] #adminSidebar.sc-sidebar-con-cuenta:not(.open) .sc-cuenta-lateral { display: none; }
+    body[data-client] #adminSidebar.sc-sidebar-con-cuenta.open { max-height: 100dvh; overflow-y: auto; }
+}
+
