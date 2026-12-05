@@ -107,6 +107,19 @@ function Chat({ embedded = false, visible = true }) {
   }, [turns, ready]);
 
   useEffect(() => {
+    if (!human.resetCount) return;
+    clearTimeout(timer.current);
+    busy.current = false;
+    nearBottom.current = true;
+    setTurns([]);
+    setDraft("");
+    setTyping(false);
+    setConfirmed(false);
+    setRequestOpen(false);
+    setSentPdf(null);
+  }, [human.resetCount]);
+
+  useEffect(() => {
     // Scroll only the transcript; never move keyboard focus or the surrounding page.
     if(!human.enabled||nearBottom.current)log.current?.scrollTo({ top: log.current.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }, [turns, typing,human.messages,human.enabled]);
@@ -157,22 +170,22 @@ function Chat({ embedded = false, visible = true }) {
     setRequestOpen(false);
   };
   const identityMessage=human.identityRequest&&human.messages.find(message=>
-    message.contenido==='Solicitud de activación con documento de identidad. Pendiente de validación.'&&
+    ['Documento PDF adjunto.','Solicitud de activación con documento de identidad. Pendiente de validación.'].includes(message.contenido)&&
     (human.visitor?message.remitente_id===null:Number(message.remitente_id)===human.userId));
-  const composer=(clip, sending, activation)=>(
+  const composer=(clip, sending)=>(
     <div className="vitalix-composer vitalix-composer-with-clip">
       {clip}
       <label className="vitalix-input-label" htmlFor={embedded ? "vitalix-widget-input" : "vitalix-page-input"}>{human.enabled?'Mensaje para Administración':'Mensaje para VITALIX'}</label>
       <input ref={input} id={embedded ? "vitalix-widget-input" : "vitalix-page-input"}
-        type="text" placeholder="Escribe tu mensaje..." value={activation?.value??draft} maxLength={human.enabled?2000:1000}
-        autoComplete="off" disabled={!canSend||sending} onChange={(event) => (activation?.change??setDraft)(event.target.value)}
+        type="text" placeholder="Escribe tu mensaje..." value={draft} maxLength={human.enabled?2000:1000}
+        autoComplete="off" disabled={!canSend||sending} onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
           if (event.key !== "Enter") return;
           event.preventDefault();
-          if (!event.nativeEvent.isComposing) send(activation?.value ?? draft);
+          if (!event.nativeEvent.isComposing) send(draft);
         }} />
       <button type="submit" aria-label="Enviar mensaje"
-        disabled={!canSend||typing||human.sending||sending||!(activation?.canSubmit??draft.trim())}>
+        disabled={!canSend||typing||human.sending||sending||!draft.trim()}>
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m3 3 18 9-18 9 4-9-4-9Z M7 12h14" /></svg>
       </button>
     </div>
@@ -255,15 +268,15 @@ function Chat({ embedded = false, visible = true }) {
           {human.enabled?human.sending&&<p className="vitalix-typing" role="status">Enviando a Administración…</p>:typing&&<p className="vitalix-typing" role="status">VITALIX está escribiendo...</p>}
           </div>
           <VitalixIdentityForm
-            key={human.visitor?'visitante':human.userId}
+            key={`${human.visitor?'visitante':human.userId}:${human.resetCount}`}
             disabled={!canSend||human.sending} cancel={()=>setRequestOpen(false)}
             send={sendIdentity} open={identityOpen}
             start={()=>setRequestOpen(true)} renderComposer={composer}
             sendMessage={()=>send(draft)}
             attachDisabled={!canSend||!human.eligible||human.sending||human.revoked||Boolean(human.identityRequest)} />
           {human.identityRequest&&<p className="vitalix-note" role="status">
-            {human.identityRequest.estado==='PENDIENTE'?'Solicitud enviada a Administración. Pendiente de validación.'
-              :human.identityRequest.estado==='APROBADA'?'Solicitud aprobada. Sigue las instrucciones de activación que recibirás por correo.'
+            {human.identityRequest.estado==='PENDIENTE'?'Documento enviado a Administración.'
+              :human.identityRequest.estado==='APROBADA'?'Tu solicitud ha sido atendida. El administrador gestionará tu cuenta y te proporcionará las credenciales de acceso'
               :`Solicitud rechazada. Motivo: ${human.identityRequest.motivo}`}
           </p>}
           {confirmed&&<p role="status" className="vitalix-note">Mensaje guardado y enviado a Administración.</p>}

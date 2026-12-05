@@ -12,6 +12,9 @@ async function crearSolicitudFormula(usuarioId, key, hash, nombre, pdf, solicitu
         if (!patient) throw Object.assign(new Error('La cuenta del paciente no está vigente.'), { status: 403 });
         const farmacia = require('./farmacia-operacion.repository').createRepository();
         let created, asignacion;
+        const autorizaciones = require('./ips-autorizaciones-afiliado.repository');
+        const affiliate = solicitudId == null && process.env.DISPENSACION_ETAPAS_ENABLED === 'true'
+            ? await autorizaciones.bloquearPaciente(db,usuarioId) : null;
         if (solicitudId != null) {
             const { rows: [existing] } = await db.query(`
                 SELECT s.id,d.farmacia_id
@@ -84,6 +87,7 @@ async function crearSolicitudFormula(usuarioId, key, hash, nombre, pdf, solicitu
             usuarioId,nombreArchivo,nombreOriginal:nombre,tipoMime:'application/pdf',tamano:pdf.length
         },db);
         await farmacia.autorizarFormulaEn(db,usuarioId,created.id,formulaId,true,{pdfRequerido:true,soloFormula:true});
+        if (affiliate) await autorizaciones.asociar(db,affiliate,created.id);
         if (solicitudId != null) {
             await db.query('UPDATE solicitudes SET updated_at=now() WHERE id=$1',[solicitudId]);
             await db.query('UPDATE farmacia_asignaciones SET version=version+1 WHERE solicitud_id=$1',[solicitudId]);

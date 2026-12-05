@@ -80,6 +80,8 @@ function bindUsers(){
 function fieldsAlta(form) {
     const editing = Boolean(form.elements.id.value);
     const patient = form.elements.tipo_alta.value === 'PACIENTE';
+    const loopback = hostname => ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+    const local = loopback(location.hostname) && loopback(new URL(apiUrl('/api/health'), location.href).hostname);
     const display = (key, visible, required = false) => {
         const field = form.elements[key];
         field.closest('label').hidden = !visible;
@@ -89,9 +91,10 @@ function fieldsAlta(form) {
     display('tipo_alta', !editing, true);
     display('tipo_documento', !editing && patient, true);
     display('cedula', editing || patient, !editing && patient);
+    display('password', !editing && local, true);
     for (const key of ['telefono', 'ciudad', 'rol_id', 'estado']) display(key, editing);
     if (editing && !form.elements.rol_id.value) form.elements.rol_id.disabled = true;
-    $('altaCuentaAyuda').hidden = editing;
+    $('altaCuentaAyuda').hidden = editing || local;
 }
 function openUser(user){
     const form=$('userForm');form.reset();$('userFormNotice').textContent='';
@@ -178,7 +181,8 @@ async function start(){
                 await load();
                 notice(result.invitacion === 'PENDIENTE'
                     ? 'Cuenta creada. La persona puede pedir otro enlace desde Recuperar contraseña.'
-                    : id ? 'Cuenta guardada.' : 'Cuenta creada e invitación aceptada para envío.');
+                    : id ? 'Cuenta guardada.' : result.invitacion === 'ACEPTADA'
+                        ? 'Cuenta creada e invitación aceptada para envío.' : 'Cuenta activa creada.');
             } catch (error) { $('userFormNotice').textContent = error.message; }
         }, button);
     });

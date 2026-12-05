@@ -7,11 +7,22 @@ function createService(repo, { invite = correo => require('./auth.service').soli
     async function createUser(actor, input) {
         const data = v.altaCuenta(input);
         validateActivation();
-        const usuario = await repo.createUser(actor, data);
+        const usuario = await repo.createUser(actor, data, {linkPatient: data.rol_id === 2});
         let invitacion = 'ACEPTADA';
         try { await invite(usuario.correo); }
         catch { invitacion = 'PENDIENTE'; }
         return { usuario, invitacion };
+    }
+    async function createLocalUser(actor, input) {
+        const { password, ...fields } = input ?? {};
+        const data = v.altaCuenta(fields);
+        if (typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password) > 72) {
+            v.fail('La contraseña debe tener al menos 12 caracteres y máximo 72 bytes.');
+        }
+        const usuario = await repo.createUser(actor, {
+            ...data, estado: 'ACTIVO', password: await bcrypt.hash(password, 12)
+        }, {linkPatient: data.rol_id === 2});
+        return { usuario };
     }
     const updateUser=(actor,id,input)=>repo.updateUser(actor,v.id(id),v.account(input));
     function caseInput(input={}) {
@@ -48,7 +59,7 @@ function createService(repo, { invite = correo => require('./auth.service').soli
         try {await invite(correo);return {...result,invitacion:'ACEPTADA'};}
         catch {return {...result,invitacion:'PENDIENTE'};}
     }
-    return {createUser,updateUser,caseInput,updateCase,reviewIdentity,setting,password,
+    return {createUser,createLocalUser,updateUser,caseInput,updateCase,reviewIdentity,setting,password,
         report:(type,query)=>{if(!reportTypes.includes(type)) v.fail('Informe no disponible.',404);return repo.report(type,v.filters(query));},
         profile:input=>({nombre:v.text(input.nombre,'Nombre',100),apellido:v.text(input.apellido,'Apellido',100),telefono:v.text(input.telefono,'Teléfono',20,false),ciudad:v.text(input.ciudad,'Ciudad',100,false)}),
         preferences:input=>{if(typeof input.notificaciones!=='boolean'||typeof input.compacto!=='boolean')v.fail('Preferencias inválidas.');return {notificaciones:input.notificaciones,compacto:input.compacto};}

@@ -84,7 +84,7 @@ body.role-dashboard {
 .role-hero small { display: block; margin-top: .7rem; color: #e2e8f0; }
 .role-hero-icon { font-size: clamp(3rem, 8vw, 7rem); color: #C9E9DC; }
 .role-dashboard .role-hero-action { background: white; color: #075663; font-weight: 700; }
-.role-dashboard .role-progress { list-style: none; margin: 1rem 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); }
+.role-dashboard .role-progress { list-style: none; margin: 1rem 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .role-progress li { font-size: .8rem; text-align: center; color: var(--ad-muted); overflow-wrap: anywhere; }
 .role-progress li::before { content: ''; display: block; margin-bottom: .5rem; height: .35rem; background: #DCE8E0; }
 .role-progress li[data-reached]::before { background: var(--role-success); }

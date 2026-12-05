@@ -44,6 +44,7 @@ function createController({repo=getRepository(),emit=()=>{},directory,alta}={}) 
         directoryDetail:wrap(async req=>({registro:await getDirectory().detail(req.params.clave)})),
         userDetail:wrap(async req=>({usuario:await repo.userDetail(v.id(req.params.id))})),
         createUser:wrap(async(req,res)=>{const alta=await service.createUser(actor(req),req.body);res.status(201);return alta;},true),
+        createLocalUser:wrap(async(req,res)=>{const alta=await service.createLocalUser(actor(req),req.body);res.status(201);return alta;},true),
         updateUser:wrap(async req=>({usuario:await service.updateUser(actor(req),req.params.id,req.body)}),true),
         administrators:wrap(async()=>({administradores:await repo.administrators()})),
         cases:wrap(async req=>await repo.cases(actor(req),staff(req),v.filters(req.query))),
@@ -51,11 +52,10 @@ function createController({repo=getRepository(),emit=()=>{},directory,alta}={}) 
         createCase:wrap(async(req,res)=>{const caso=await repo.createCase(actor(req),service.caseInput(req.body));res.status(201);return {caso};},true),
         conversation:wrap(async(req,res)=>{const result=await repo.ensureConversation(actor(req));res.status(result.creada?201:200);return result;},true),
         currentConversation:wrap(async req=>await repo.currentConversation(actor(req))),
+        currentVitalix:wrap(async req=>await repo.currentConversation(actor(req),true,req.query.antes?v.id(req.query.antes):undefined)),
         vitalixMessage:wrap(async req=>{const input=await vitalixInput(req.body);return repo.receiveVitalix(actor(req),input.contenido,input.key,input.identityRequest);},true),
         reopenConversation:wrap(async req=>({caso:await repo.reopenConversation(actor(req),staff(req),v.id(req.params.id))}),true),
-        updateCase:wrap(async req=>Object.hasOwn(req.body||{},'decision')
-            ?service.reviewIdentity(actor(req),req.params.id,req.body)
-            :{caso:await service.updateCase(actor(req),req.params.id,req.body)},true),
+        updateCase:wrap(async req=>({caso:await service.updateCase(actor(req),req.params.id,req.body)}),true),
         identityPdf:wrap(async(req,res)=>{
             const document=await repo.identityPdf(v.id(req.params.id));
             if(!document)v.fail('Documento no encontrado.',404);

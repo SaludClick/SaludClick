@@ -21,6 +21,7 @@ function createRouter({controller,guards=roles,emit}={}) {
     router.get('/conversacion',...guards(2),handle('currentConversation'));
     router.get('/conversacion/documento-identidad/:id',...guards(2),handle('identityPdfClient'));
     router.post('/vitalix/mensajes',...guards(2),handle('vitalixMessage'));
+    router.get('/vitalix/conversacion',...guards(2),handle('currentVitalix'));
     router.post('/atenciones',...guards(2),handle('createCase'));
     router.get('/atenciones/:id',...guards(1,2),handle('caseDetail'));
     router.patch('/atenciones/:id',...guards(1),handle('updateCase'));
@@ -35,7 +36,8 @@ function createRouter({controller,guards=roles,emit}={}) {
     router.get('/usuarios',...guards(1),handle('users'));
     router.get('/usuarios/directorio/:clave',...guards(1),handle('directoryDetail'));
     router.get('/usuarios/:id',...guards(1),handle('userDetail'));
-    router.post('/usuarios',...guards(1),handle('createUser'));
+    const local = process.env.NODE_ENV === 'development' && process.env.RENDER !== 'true';
+    router.post('/usuarios',...guards(1),handle(local ? 'createLocalUser' : 'createUser'));
     router.patch('/usuarios/:id',...guards(1),handle('updateUser'));
     router.get('/responsables',...guards(1),handle('administrators'));
     router.get('/auditoria',...guards(1),handle('audit'));

@@ -38,9 +38,11 @@ async function validateContent(pdf) {
 async function solicitud(input) {
     const { nombre, contenido } = input?.documento || {};
     const datos = input?.datos;
-    const alta = v.altaCuenta(datos);
-    const { password, estado, rol_id, ...campos } = alta;
-    const normalizados = { ...campos, tipo_alta: datos.tipo_alta };
+    let normalizados = {};
+    if (datos !== undefined) {
+        const { password, estado, rol_id, ...campos } = v.altaCuenta(datos);
+        normalizados = { ...campos, tipo_alta: datos.tipo_alta };
+    }
     if (typeof nombre !== 'string' || nombre.length > 120 || !/\.pdf$/i.test(nombre) ||
         /[\p{C}/\\]/u.test(nombre) || typeof contenido !== 'string' ||
         contenido.length > 4 * Math.ceil(maxBytes / 3) || contenido.length % 4 !== 0 ||

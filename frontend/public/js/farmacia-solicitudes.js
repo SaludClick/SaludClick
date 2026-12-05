@@ -53,6 +53,34 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
     const operation=get('farmaciaApp')?.dataset.solicitudes==='true',keys=new Map();
     const node = (tag, text, className) => { const el = root.createElement(tag); el.textContent = text; if (className) el.className = className; return el; };
     const say = (text, error = false) => { status.textContent = text; status.setAttribute('role', error ? 'alert' : 'status'); };
+    async function pendingAuthorizations(panel, before) {
+        const query=before?'?antes='+encodeURIComponent(before):'';
+        const {datos}=await request('/api/dispensacion/autorizaciones/pendientes'+query);
+        if (!datos.filas.length && !datos.siguiente) return;
+        if (!panel.childElementCount) panel.append(node('h4','Autorizaciones IPS pendientes de fórmula'),node('ul',''));
+        const list=panel.querySelector('ul');
+        for (const row of datos.filas) {
+            if (documento && row.cedula!==documento) continue;
+            const item=node('li',`${row.paciente} · ${row.tipo_documento} ${row.cedula} `);
+            const button=node('button','Descargar PDF');
+            button.type='button';
+            button.addEventListener('click',()=>descargarProtegido(
+                '/api/dispensacion/autorizaciones/pendientes/'+encodeURIComponent(row.id),row.nombre)
+                .catch(error=>say(error.message,true)));
+            item.append(button);
+            list.append(item);
+        }
+        if (datos.siguiente) {
+            const more=node('button','Más autorizaciones');
+            more.type='button';
+            more.addEventListener('click',async()=>{
+                more.disabled=true;
+                try { await pendingAuthorizations(panel,datos.siguiente); more.remove(); }
+                catch (error) { say(error.message,true); more.disabled=false; }
+            });
+            panel.append(more);
+        }
+    }
     function appendFormulas(container, order, heading = true, authorization = false) {
         if (heading) container.append(node('h4', authorization?'Autorización IPS':'Fórmula médica'));
         const documents=authorization?(order.autorizacion_nombre?[{nombre:order.autorizacion_nombre,tipo_mime:'application/pdf',permite_descarga:true}]:[]):order.formulas;
@@ -648,6 +676,13 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
             if (page > Math.max(1, pages)) { page = Math.max(1, pages); return await load(); }
             onContextChange({ page: documento ? 1 : page });
             target.replaceChildren();
+            if (page===1) {
+                const panel=node('div','');
+                target.append(panel);
+                void pendingAuthorizations(panel).catch(error=>{
+                    if (![403,404].includes(error.status) && current===sequence) say(error.message,true);
+                });
+            }
             if (result.pedidos.length) {
                 const titles = ['Solicitud', 'Paciente', 'Medicamentos', 'Fórmula médica', 'Acciones'];
                 const table = node('table', '', 'farmacia-requests-table');

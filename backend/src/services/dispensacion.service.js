@@ -1,6 +1,7 @@
 const { createHash, randomUUID } = require("node:crypto");
 const { fail, id, text } = require("../validators/administrative.validator");
 const { moverStock, verificarSinMovimientosHistoricos } = require("../repositories/dispensacion-stock.repository");
+const autorizacionesAfiliado = require("../repositories/ips-autorizaciones-afiliado.repository");
 
 const acciones = new Set(["ENVIAR_AUTORIZACION", "AUTORIZAR", "CORREGIR", "RECHAZAR", "CANCELAR", "ASIGNAR", "PREPARAR",
     "ASIGNAR_VISITA", "REPROGRAMAR_VISITA", "INICIAR_VISITA", "AUTORIZAR_RECEPTOR",
@@ -378,9 +379,8 @@ function createDispensacion(pool) {
             if(await actorVigente(db,actor)!==4)fail("Operación no autorizada.",403);
             const member=await miembroIps(db,actor.id);
             if(!member?.clinico)fail("Se requiere una vinculación clínica activa.",403);
-            const pacientes=buscar?(await db.query(`SELECT u.id,u.nombre,u.apellido,u.cedula,u.tipo_documento
-                ${pacienteAutorizable} AND btrim(u.cedula)=$2 ORDER BY u.id LIMIT 2`,[member.ips_id,buscar])).rows:[];
-            const opciones=buscar?(await db.query(`SELECT DISTINCT s.id,s.fecha,u.id AS paciente_id,u.nombre,u.apellido,u.cedula,u.tipo_documento,
+            const pacientes=buscar?await autorizacionesAfiliado.afiliados(db,member.ips_id,buscar):[];
+            const opciones=buscar?(await db.query(`SELECT DISTINCT s.id,s.fecha,u.id AS paciente_id,a.afiliado_id,u.nombre,u.apellido,u.cedula,u.tipo_documento,
                 concat_ws(' ',f.nombre,f.apellido) farmacia ${solicitudesAutorizables}
                 WHERE ${ambitoAutorizacion} AND NOT EXISTS
                 (SELECT 1 FROM dispensaciones_etapas d WHERE d.solicitud_id=s.id)
@@ -741,9 +741,50 @@ function createDispensacion(pool) {
     }
 
     async function emitirAutorizacion(actor, clave, input) {
+        if (Object.hasOwn(input ?? {}, "afiliado_id")) {
+            campos(input, ["afiliado_id","nombre","contenido","vence_at"]);
+            if (typeof clave !== "string" || !uuid.test(clave)) fail("Se requiere Idempotency-Key UUID.");
+            const {afiliado_id,...documento}=input;
+            const affiliate=text(afiliado_id,"Afiliado",256);
+            const data=normalizar("ENVIAR_AUTORIZACION",documento);
+            if (!await require("../validators/vitalix-identidad.validator").validateContent(data.pdf))
+                fail("El PDF adjunto no es válido.");
+            if (process.env.NODE_ENV === "production" || process.env.CLAMSCAN_PATH)
+                await require("./private-file-scanner.service").scanBuffer(data.pdf,".pdf");
+            const hash=createHash("sha256").update(JSON.stringify([affiliate,data.nombre,data.sha256,data.vence_at])).digest("hex");
+            return tx(async db=>{
+                if(await actorVigente(db,actor)!==4)fail("Operación no autorizada.",403);
+                const member=await miembroIps(db,actor.id);
+                if(!member?.clinico)fail("Se requiere una vinculación clínica activa.",403);
+                return autorizacionesAfiliado.emitir(db,actor.id,member.ips_id,affiliate,clave.toLowerCase(),data,hash);
+            });
+        }
         campos(input, ["paciente_id","nombre","contenido","vence_at"]);
         const {paciente_id,...documento}=input;
         return procesar(actor, null, "ENVIAR_AUTORIZACION", clave, documento, id(paciente_id));
+    }
+
+    async function autorizacionesPendientes(actor, query, pdfId) {
+        campos(query,["antes"]);
+        if ([pdfId,query.antes].some(value=>value!==undefined && !uuid.test(value))) fail("Identificador inválido.");
+        return tx(async db=>{
+            const role=await actorVigente(db,actor);
+            let scope;
+            if (role===4) {
+                const member=await miembroIps(db,actor.id);
+                if(!member?.clinico)fail("Se requiere una vinculación clínica activa.",403);
+                scope={ips:member.ips_id};
+            } else {
+                if(role!==3)fail("Operación no autorizada.",403);
+                const member=await miembroFarmacia(db,actor.id);
+                if(!member||!["OPERATIVO","RESPONSABLE"].includes(member.perfil))fail("Membresía no vigente.",403);
+                scope={farmacia:member.farmacia_id};
+            }
+            const result=await autorizacionesAfiliado.pendientes(db,scope,pdfId,query.antes);
+            if(!pdfId)return result;
+            if(!result.filas.length)fail("Autorización no disponible.",404);
+            return result.filas[0];
+        });
     }
 
     async function procesar(actor, pedidoId, accion, clave, input, pacienteId) {
@@ -771,6 +812,7 @@ function createDispensacion(pool) {
                 const hash=createHash("sha256").update(JSON.stringify([actor.id,member.ips_id,data])).digest("hex");
                 const previous=await one(db,`SELECT id,idempotency_hash FROM solicitudes
                     WHERE usuario_id=$1 AND idempotency_key=$2`,[pacienteId,clave]);
+                if(!previous)await autorizacionesAfiliado.exigirSinPendiente(db,pacienteId);
                 if(!previous && await one(db,`SELECT 1 FROM solicitudes s
                     JOIN farmacia_formulas_autorizadas g ON g.solicitud_id=s.id AND g.activa AND g.autorizado_por=s.usuario_id
                     JOIN formulas_medicas f ON f.id=g.formula_id AND f.usuario_id=s.usuario_id AND f.estado<>'ELIMINADA'
@@ -854,6 +896,7 @@ function createDispensacion(pool) {
             if(accion==="ENVIAR_AUTORIZACION"){
                 exige(undefined);
                 if(!["PENDIENTE","APROBADA"].includes(solicitud.estado))fail("La solicitud no admite autorización.",409);
+                if(!pacienteId)await autorizacionesAfiliado.exigirSinPendiente(db,solicitud.usuario_id);
                 await verificarSinMovimientosHistoricos(db,pedidoId);
                 const target=await one(db,`SELECT fa.farmacia_id ${solicitudesAutorizables}
                     WHERE ${ambitoAutorizacion} AND s.id=$2 FOR SHARE OF fa,a,f,u`,[member.ips_id,pedidoId]);
@@ -1233,7 +1276,7 @@ function createDispensacion(pool) {
         });
     }
 
-    return { configurarIps, habilitarFarmacia, domiciliariosFarmacia, habilitarIps, procesar, emitirAutorizacion, consultar, misVisitas, documentos, adjuntarVisita, adjuntosPaciente, autorizacionesIps, autorizacionPdf, comprobantesIps, comprobantesPedido, historialEntregas, documentoHistorial, enviarEvidenciaSinPedido, evidenciasSinPedido, descargarEvidenciaSinPedido };
+    return { configurarIps, habilitarFarmacia, domiciliariosFarmacia, habilitarIps, procesar, emitirAutorizacion, autorizacionesPendientes, consultar, misVisitas, documentos, adjuntarVisita, adjuntosPaciente, autorizacionesIps, autorizacionPdf, comprobantesIps, comprobantesPedido, historialEntregas, documentoHistorial, enviarEvidenciaSinPedido, evidenciasSinPedido, descargarEvidenciaSinPedido };
 }
 
 module.exports = { createDispensacion };

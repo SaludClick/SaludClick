@@ -23,7 +23,8 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
     function unmount(){saveDraft();generation++;detailVersion++;listVersion++;selected=null;messages.clear();refreshing=false;readMarker='';}
     async function task(fn,button){if(button)button.disabled=true;try{await fn();}catch(error){notice(error.message,true);}finally{if(button?.isConnected)button.disabled=false;}}
     async function mount({id}={}){
-      unmount();const current=generation;page=1;filters={};items=[];
+      unmount();const current=generation;page=1;filters=client?{}:{bandeja:'PENDIENTES'};items=[];
+      $('chatFilters').elements.bandeja.value=filters.bandeja??'';
       $('chatFilters').addEventListener('submit',event=>{event.preventDefault();filters=Object.fromEntries(new FormData(event.currentTarget));page=1;task(()=>loadInbox());});
       $('chatInbox').addEventListener('click',event=>{const button=event.target.closest('[data-chat]');if(button)task(()=>select(Number(button.dataset.chat)));});
       $('chatPrevious').addEventListener('click',()=>{if(page>1){page--;task(()=>loadInbox());}});
@@ -72,8 +73,7 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
       $('chatAssign')?.addEventListener('click',event=>task(async()=>{const value=$('chatResponsible').value;await mutate('/atenciones/'+selected.id,{responsable_id:value?Number(value):null},'PATCH');await refresh();},event.currentTarget));
       $('chatOlder').addEventListener('click',event=>task(loadOlder,event.currentTarget));
       $('chatLog').addEventListener('click',event=>{const button=event.target.closest('[data-identity-pdf]');if(!button)return;task(async()=>{
-        const tab=window.open('about:blank','_blank');if(!tab)throw new Error('Permite ventanas emergentes para visualizar el PDF.');tab.opener=null;
-        try{const blob=await api(`/atenciones/${encodeURIComponent(button.dataset.identityPdf)}/documento-identidad`,{},'blob');const url=URL.createObjectURL(new Blob([blob],{type:'application/pdf'}));tab.location.replace(url);setTimeout(()=>URL.revokeObjectURL(url),60000);}catch(error){tab.close();throw error;}
+        await openDocument(button.dataset.identityPdf,button.dataset.filename,button.dataset.file!=='download');
       },button);});
       $('chatComposer').addEventListener('submit',send);
       $('chatReply').addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();if($('chatReply').value.trim()&&!sending)$('chatComposer').requestSubmit();}});
@@ -94,6 +94,18 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
       $('chatOlder').hidden=!hasOlder;
       paintMessages(initial);
     }
+    async function openDocument(caseId,filename,preview){
+      const tab=preview?window.open('about:blank','_blank'):null;
+      if(preview&&!tab)throw new Error('Permite ventanas emergentes para visualizar el PDF.');
+      if(tab)tab.opener=null;
+      try{
+        const blob=await api(`/atenciones/${encodeURIComponent(caseId)}/documento-identidad`,{},'blob');
+        const url=URL.createObjectURL(preview?new Blob([blob],{type:'application/pdf'}):blob);
+        if(tab)tab.location.replace(url);
+        else{const link=document.createElement('a');link.href=url;link.download=filename;link.click();}
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+      }catch(error){tab?.close();throw error;}
+    }
     function paintIdentity(request){
       const panel=$('chatIdentity');
       const fingerprint=JSON.stringify(request??null);
@@ -102,43 +114,18 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
       panel.hidden=!request;
       if(!request){panel.replaceChildren();return;}
       const {datos,nombre_pdf,estado,motivo,validado_por,validado_at}=request;
-      const path='/atenciones/'+(request.caso_id??selected.id);
-      panel.innerHTML=`<details open><summary>Solicitud de activación · ${esc(estado)}</summary>
-        <p>${esc(datos.nombre)} ${esc(datos.apellido)} · ${esc(datos.correo)} · ${esc(datos.tipo_alta)}</p>
+      panel.innerHTML=`<details open><summary>${datos.tipo_alta?`Solicitud de activación · ${esc(estado)}`:'Documento recibido'}</summary>
+        ${datos.tipo_alta?`<p>${esc(datos.nombre)} ${esc(datos.apellido)} · ${esc(datos.correo)} · ${esc(datos.tipo_alta)}</p>`:''}
         ${datos.cedula?`<p>${esc(datos.tipo_documento)} ${esc(datos.cedula)}</p>`:''}
         <p>${esc(nombre_pdf)}</p><div>
         <button type="button" data-file="preview">Ver documento</button>
         <button type="button" data-file="download">Descargar</button></div>
         ${validado_at?`<p>Validada por ${esc(administrators.find(a=>a.id===validado_por)?.nombre??validado_por)} · ${esc(date(validado_at))}</p>`:''}
         ${motivo?`<p>Motivo: ${esc(motivo)}</p>`:''}
-        ${estado==='PENDIENTE'?'<form class="ac-composer"><label for="chatIdentityReason">Motivo del rechazo</label><div><textarea id="chatIdentityReason" name="motivo" maxlength="500" rows="2"></textarea></div><div><button type="submit" name="decision" value="APROBADA">Aprobar y activar cuenta</button><button type="submit" name="decision" value="RECHAZADA">Rechazar</button></div></form>':''}
         </details>`;
       for(const button of panel.querySelectorAll('[data-file]'))button.addEventListener('click',()=>task(async()=>{
-        const preview=button.dataset.file==='preview';
-        const tab=preview?window.open('about:blank','_blank'):null;
-        if(preview&&!tab)throw new Error('Permite ventanas emergentes para visualizar el PDF.');
-        if(tab)tab.opener=null;
-        try{
-          const blob=await api(path+'/documento-identidad',{},'blob');
-          const url=URL.createObjectURL(preview?new Blob([blob],{type:'application/pdf'}):blob);
-          if(tab)tab.location.replace(url);
-          else {const link=document.createElement('a');link.href=url;link.download=nombre_pdf;link.click();}
-          setTimeout(()=>URL.revokeObjectURL(url),60000);
-        }catch(error){tab?.close();throw error;}
+        await openDocument(request.caso_id??selected.id,nombre_pdf,button.dataset.file==='preview');
       },button));
-      panel.querySelector('form')?.addEventListener('submit',event=>{
-        event.preventDefault();
-        const decision=event.submitter?.value;
-        if(!decision)return;
-        const motivo=event.currentTarget.elements.motivo.value.trim();
-        if(decision==='RECHAZADA'&&!motivo){notice('Indica el motivo del rechazo.',true);return;}
-        if(!window.confirm(decision==='APROBADA'?'¿Aprobar la solicitud de activación?':'¿Rechazar la solicitud de activación?'))return;
-        task(async()=>{
-          const response=await mutate(path,{decision,motivo},'PATCH');
-          notice(response.invitacion==='PENDIENTE'?'Solicitud aprobada. El correo de activación quedó pendiente de envío.':'Validación guardada.');
-          await refresh();
-        },event.submitter);
-      });
     }
     function paintMessages(forceBottom=false){
       const log=$('chatLog');if(!log)return;
@@ -147,7 +134,7 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
       // Do not replace an unchanged log: keep its scroll position and selection.
       const signature=ordered.map(m=>`${m.id}:${Number(m.remitente_id)===userId()&&m.leido_at?'read':''}`).join('|');
       if(log.dataset.signature!==signature){
-        log.innerHTML=ordered.map(m=>`<article class="ac-message ${Number(m.remitente_id)===userId()?'ac-mine':'ac-theirs'}" data-message="${m.id}"><strong>${esc(m.nombre)} · ${Number(m.rol_id)===1?'Administrador':'Cliente'}</strong><p>${esc(m.contenido)}</p>${m.documento_identidad?`<p><button type="button" data-identity-pdf="${Number(m.caso_id)}">Ver ${esc(m.documento_identidad)}</button></p>`:''}<footer><time datetime="${esc(m.created_at)}">${date(m.created_at)}</time>${Number(m.remitente_id)===userId()?`<span>${m.leido_at?'Leído':'Enviado'}</span>`:''}</footer></article>`).join('')||'<p class="ac-empty">Tu conversación está abierta. Escribe el primer mensaje para comenzar.</p>';
+        log.innerHTML=ordered.map(m=>`<article class="ac-message ${Number(m.remitente_id)===userId()?'ac-mine':'ac-theirs'}" data-message="${m.id}"><strong>${esc(m.nombre)} · ${Number(m.rol_id)===1?'Administrador':'Cliente'}</strong><p>${esc(m.contenido)}</p>${m.documento_identidad?`<p><button type="button" data-identity-pdf="${Number(m.caso_id)}" data-filename="${esc(m.documento_identidad)}">Ver ${esc(m.documento_identidad)}</button> ${!client?`<button type="button" data-identity-pdf="${Number(m.caso_id)}" data-file="download" data-filename="${esc(m.documento_identidad)}">Descargar PDF</button>`:''}</p>`:''}<footer><time datetime="${esc(m.created_at)}">${date(m.created_at)}</time>${Number(m.remitente_id)===userId()?`<span>${m.leido_at?'Leído':'Enviado'}</span>`:''}</footer></article>`).join('')||'<p class="ac-empty">Tu conversación está abierta. Escribe el primer mensaje para comenzar.</p>';
         log.dataset.signature=signature;
       }
       if(forceBottom||nearBottom)log.scrollTop=log.scrollHeight;
@@ -203,12 +190,19 @@ export function createAdministrativeChat({api,mutate,client,notice,userId}){
       finally{sending=false;if(active()&&$('chatSend'))$('chatSend').disabled=closed(selected);}
     }
     async function changeState(action){
-      if(!selected)return;const id=selected.id;
+      if(!selected)return;const id=selected.id,current=generation;
       if(action==='reopen')await mutate(`/atenciones/${id}/reabrir`,{});
       else{
         // Keep the existing validated progression for administrative resolution.
         if(action==='resolve'&&selected.estado==='ABIERTA')await mutate('/atenciones/'+id,{estado:'EN_ATENCION'},'PATCH');
         await mutate('/atenciones/'+id,{estado:action==='close'?'CERRADA':'RESUELTA'},'PATCH');
+      }
+      if(current!==generation||!active())return;
+      if(!client&&action==='resolve'&&selected?.id===id){
+        filters={...filters,bandeja:'ATENDIDAS'};
+        $('chatFilters').elements.bandeja.value=filters.bandeja;
+        page=1;items=[];total=0;listVersion++;
+        paintInbox();
       }
       await refresh();
     }

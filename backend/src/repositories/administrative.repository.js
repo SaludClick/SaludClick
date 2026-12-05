@@ -61,7 +61,11 @@ function createRepository(prisma) {
         await notify(db,null,'CUENTA','Se creó una cuenta administrativa',null,actor);
         return u;
     }
-    const createUser=(actor,data)=>tx(db=>createUserInTransaction(db,actor,data));
+    const createUser=(actor,data,{linkPatient=false}={})=>tx(async db=>{
+        const user=await createUserInTransaction(db,actor,data);
+        if(linkPatient) await require('./administrative-patient-link.repository').linkPatients(db,actor,user.id);
+        return user;
+    });
     const updateUser=(actor,id,data)=>tx(async db=>{
         await q(db,'SELECT pg_advisory_xact_lock(72411012)::text AS locked');
         const [old]=await q(db,`SELECT ${userFields}, alta_diferenciada, correo_verificado_at, password = '!ACTIVACION_PENDIENTE' AS invitacion_pendiente FROM usuarios WHERE id=$1 FOR UPDATE`,id);
@@ -111,7 +115,8 @@ function createRepository(prisma) {
           FROM agrupados ORDER BY updated_at DESC,id DESC LIMIT $7 OFFSET $8`,actor,f.buscar,f.estado,f.tipo,f.desde||null,f.hasta||null,f.limit,(f.page-1)*f.limit,f.bandeja||'');
         return {casos:result.map(({total,...c})=>publicCase(c)),total:result[0]?.total||0,page:f.page,limit:f.limit};
     }
-    async function caseDetail(actor,staff,id,before=2147483647,identityStaff=staff) {
+    const attended=c=>c?.estado==='RESUELTA'||(c?.estado==='CERRADA'&&!!c.resuelta_at);
+    async function caseDetail(actor,staff,id,before=2147483647,identityStaff=staff,caseOnly=false) {
         const [caso]=await rows(`SELECT c.*,coalesce(u.nombre,'Visitante') AS cliente_nombre,coalesce(u.apellido,'') AS cliente_apellido FROM administrative_cases c LEFT JOIN usuarios u ON u.id=c.cliente_id WHERE c.id=$2 AND ${access(actor,staff)} AND $1::int>0`,actor,id);
         if(!caso) throw Object.assign(new Error('Atención no encontrada.'),{status:404,public:true});
         const mensajes=(await rows(`SELECT m.id,m.caso_id,m.remitente_id,m.contenido,m.created_at,m.leido_at,
@@ -119,7 +124,7 @@ function createRepository(prisma) {
             FROM administrative_messages m JOIN administrative_cases related ON related.id=m.caso_id
             LEFT JOIN usuarios u ON u.id=m.remitente_id
             WHERE (($3::int IS NOT NULL AND related.cliente_id=$3) OR related.id=$1)
-              AND m.id<$2 ORDER BY m.id DESC LIMIT 100`,id,before,caso.cliente_id??null)).reverse();
+              AND m.id<$2 ORDER BY m.id DESC LIMIT 100`,id,before,caseOnly?null:caso.cliente_id??null)).reverse();
         if(mensajes.length){
             try{
                 const files=await rows('SELECT caso_id,nombre_pdf FROM vitalix_solicitudes_identidad WHERE caso_id=ANY($1::int[])',mensajes.map(m=>m.caso_id));
@@ -133,15 +138,15 @@ function createRepository(prisma) {
             }
         }
         const historial=await rows(`SELECT id,actor_id,accion,resultado,created_at,campos FROM administrative_audit WHERE entidad='ATENCION' AND registro_id=$1 ORDER BY id DESC LIMIT 100`,String(id));
-        const solicitud_identidad=await identityStatus(id,identityStaff,caso.cliente_id);
+        const solicitud_identidad=await identityStatus(id,identityStaff,caseOnly?null:caso.cliente_id);
         return {caso:publicCase(caso),mensajes,historial,hayAnteriores:mensajes.length===100,solicitud_identidad};
     }
-    async function ensureInTransaction(db,actor,data={},reopen=true,silent=false) {
+    async function ensureInTransaction(db,actor,data={},reopen=true,silent=false,vitalix=false) {
       // READ COMMITTED takes a fresh snapshot after the client-specific lock.
       // Concurrent clicks/retries, including across processes, see the same row.
         await q(db,'SELECT pg_advisory_xact_lock(72411015,$1::int)::text AS locked',actor);
         const [existing]=await q(db,"SELECT * FROM administrative_cases WHERE cliente_id=$1 ORDER BY (estado IN ('ABIERTA','EN_ATENCION')) DESC,updated_at DESC,id DESC LIMIT 1 FOR UPDATE",actor);
-        if(existing){
+        if(existing&&!(vitalix&&attended(existing))){
           if(reopen&&['CERRADA','RESUELTA'].includes(existing.estado))return {caso:await reopenInTransaction(db,actor,existing,false,silent),creada:false};
           return {caso:existing,creada:false};
         }
@@ -215,17 +220,20 @@ function createRepository(prisma) {
     const receiveVitalix=(actor,content,key,identity)=>chatTx(async db=>{
         await q(db,'SELECT pg_advisory_xact_lock(72411015,$1::int)::text AS locked',actor);
         if(identity){
-            const {caso}=await ensureInTransaction(db,actor,{},false,true);
+            const [previous]=await q(db,`SELECT c.* FROM vitalix_solicitudes_identidad v
+                JOIN administrative_cases c ON c.id=v.caso_id WHERE c.cliente_id=$1 AND v.clave_envio=$2::uuid`,actor,key);
+            if(previous)return saveIdentity(db,actor,previous,key,identity);
+            const {caso}=await ensureInTransaction(db,actor,{},false,true,true);
             return saveIdentity(db,actor,caso,key,identity);
         }
         const previous=await previousMessage(db,actor,key,content,null);
         if(previous){const [caso]=await q(db,'SELECT * FROM administrative_cases WHERE id=$1 AND cliente_id=$2',previous.caso_id,actor);return {caso,mensaje:previous};}
-        const {caso}=await ensureInTransaction(db,actor,{},true,true);
+        const {caso}=await ensureInTransaction(db,actor,{},true,true,true);
         return {caso,mensaje:await persistMessage(db,actor,false,caso,content,key,null)};
     });
-    async function currentConversation(actor){
+    async function currentConversation(actor,vitalix=false,before){
         const [c]=await rows("SELECT id FROM administrative_cases WHERE cliente_id=$1 ORDER BY (estado IN ('ABIERTA','EN_ATENCION')) DESC,updated_at DESC,id DESC LIMIT 1",actor);
-        return c?caseDetail(actor,false,c.id):{caso:null,mensajes:[],historial:[],hayAnteriores:false};
+        return c?caseDetail(actor,false,c.id,before,false,vitalix):{caso:null,mensajes:[],historial:[],hayAnteriores:false};
     }
     function publicCase(c){if(!c)return c;const {visitante_hash,visitante_expira_at,...safe}=c;return safe;}
     async function visitorCaseId(hash){
@@ -242,6 +250,7 @@ function createRepository(prisma) {
         let [c]=await q(db,'SELECT * FROM administrative_cases WHERE visitante_hash=$1 FOR UPDATE',hash);
         if(c&&new Date(c.visitante_expira_at)<=new Date())throw Object.assign(new Error('La sesion de visitante caduco. Abre una nueva conversacion.'),{status:410,public:true});
         if(!c){[c]=await q(db,"INSERT INTO administrative_cases(cliente_id,visitante_hash,visitante_expira_at,tipo,asunto,categoria) VALUES(NULL,$1,now()+interval '30 days','CONVERSACION','Visitante: atencion desde VITALIX','SOPORTE') RETURNING *",hash);await audit(db,null,'ATENCION_CREADA','ATENCION',c.id,['visitante']);}
+        if(attended(c))throw Object.assign(new Error('La conversación ya fue atendida.'),{status:409,public:true});
         if(identity)return saveIdentity(db,null,c,key,identity);
         const previous=await previousMessage(db,null,key,content,c.id);
         if(previous)return {caso:publicCase(c),mensaje:previous};
@@ -275,8 +284,8 @@ function createRepository(prisma) {
         const [solicitud_identidad]=await q(db,`INSERT INTO vitalix_solicitudes_identidad(caso_id,datos,nombre_pdf,pdf,clave_envio,huella)
             VALUES($1,$2::jsonb,$3,$4,$5::uuid,$6) RETURNING ${identityFields}`,caso.id,JSON.stringify(identity.datos),identity.nombre,identity.pdf,key,identity.huella);
         const activeCase=await reopenInTransaction(db,actor,caso,false,true);
-        const mensaje=await persistMessage(db,actor,false,activeCase,'Solicitud de activación con documento de identidad. Pendiente de validación.',
-            undefined,undefined,'Nueva solicitud de activación desde Vitalix');
+        const mensaje=await persistMessage(db,actor,false,activeCase,'Documento PDF adjunto.',
+            undefined,undefined,'Nuevo documento adjunto desde Vitalix');
         return {caso:activeCase,mensaje,solicitud_identidad};
     }
     async function identityPdf(id){

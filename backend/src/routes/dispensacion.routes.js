@@ -47,6 +47,10 @@ function createRouter({
     };
     router.post("/autorizaciones", handle((req, svc) => responderEtapa(req,
         svc.emitirAutorizacion(req.usuario,req.get("Idempotency-Key"),req.body))));
+    router.get("/autorizaciones/pendientes", handle((req,svc)=>svc.autorizacionesPendientes(req.usuario,req.query)));
+    router.get("/autorizaciones/pendientes/:id", handle((req,svc)=>svc.autorizacionesPendientes(req.usuario,{},req.params.id),
+        (res,file)=>res.attachment(file.nombre).type("application/pdf").set("X-Content-Type-Options","nosniff")
+            .set("Content-Security-Policy","default-src 'none'; sandbox").send(Buffer.from(file.contenido))));
     router.get("/comprobantes",handle((req,svc)=>svc.comprobantesIps(req.usuario,req.query)));
     router.get("/entregas",handle((req,svc)=>svc.historialEntregas(req.usuario,req.query)));
     router.post("/evidencias-sin-pedido",handle((req,svc)=>svc.enviarEvidenciaSinPedido(req.usuario,req.get("Idempotency-Key"),req.body)));

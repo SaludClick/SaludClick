@@ -300,6 +300,29 @@ function iniciarAutorizaciones(home) {
         attempt = undefined;
     }
 
+    async function loadPending(version, before, anchor) {
+        const query=before ? "?antes="+encodeURIComponent(before) : "";
+        const {datos}=await apiFetch("/api/dispensacion/autorizaciones/pendientes"+query);
+        if (version !== accessVersion || (anchor && anchor.parentNode!==table)) return;
+        for (const record of datos.filas) {
+            const row=document.createElement("tr");
+            for (const value of [new Date(record.fecha).toLocaleString("es-CO"),
+                `${record.paciente} · ${record.tipo_documento} ${record.cedula}`, "Pendiente de fórmula",
+                record.farmacia,record.responsable,record.nombre]) row.insertCell().textContent=value;
+            table.insertBefore(row,anchor??null);
+        }
+        if(datos.siguiente){
+            const row=document.createElement("tr"), cell=row.insertCell(), button=document.createElement("button");
+            cell.colSpan=6;
+            button.type="button";
+            button.textContent="Más autorizaciones pendientes";
+            button.addEventListener("click",()=>void run(()=>loadPending(version,datos.siguiente,row)));
+            cell.append(button);
+            table.insertBefore(row,anchor??null);
+        }
+        anchor?.remove();
+    }
+
     async function load({buscar="",antes}={}) {
         const version = accessVersion;
         const params=new URLSearchParams();
@@ -310,7 +333,9 @@ function iniciarAutorizaciones(home) {
         if (version !== accessVersion) return false;
         if (datos.resumen) home.authorizations(datos);
         if(!antes)table.replaceChildren();
-        if (!antes && !datos.historial.length) {
+        if (!antes && !buscar) await loadPending(version);
+        if (version !== accessVersion) return false;
+        if (!antes && !table.rows.length && !datos.historial.length) {
             const empty = table.insertRow().insertCell();
             empty.colSpan = 6;
             empty.textContent = "Aún no hay autorizaciones enviadas.";
@@ -338,7 +363,7 @@ function iniciarAutorizaciones(home) {
                 return true;
             }
             selectedPatient = datos.pacientes[0];
-            options = datos.opciones.filter(row => row.paciente_id === selectedPatient?.id);
+            options = datos.opciones.filter(row => row.afiliado_id === selectedPatient?.id);
             if (selectedPatient && !options.length) select.add(new Option("Enviar directamente a la farmacia asignada por la EPS", "directa"));
             for (const row of options) {
                 select.add(new Option(`#${row.id} · ${row.farmacia}`, row.id));
@@ -370,8 +395,8 @@ function iniciarAutorizaciones(home) {
         if (searchFields.disabled || busy) return;
         resetSelection();
         const buscar = search.elements.buscar.value.trim();
-        if (!/^\d+$/.test(buscar)) {
-            notice.textContent = "Introduce el número de cédula con solo dígitos.";
+        if (!/^[A-Za-z0-9-]+$/.test(buscar)) {
+            notice.textContent = "Introduce el número de documento del afiliado.";
             return;
         }
         notice.textContent = "Buscando solicitudes…";
@@ -390,7 +415,8 @@ function iniciarAutorizaciones(home) {
             if(!file||!file.size||file.size>5242880||!/\.pdf$/i.test(file.name))throw new Error("Selecciona un PDF de hasta 5 MB.");
             const solicitud=form.elements.solicitud.value;
             const directa=solicitud==="directa";
-            if (!selectedPatient || (!directa && !options.some(row => String(row.id) === solicitud && row.paciente_id === selectedPatient.id))) {
+            const option=options.find(row=>String(row.id)===solicitud && row.afiliado_id===selectedPatient?.id);
+            if (!selectedPatient || (!directa && !option)) {
                 throw new Error("Selecciona la solicitud que corresponde a este paciente.");
             }
             const vence_at=new Date(form.elements.vence_at.value).toISOString();
@@ -405,16 +431,17 @@ function iniciarAutorizaciones(home) {
                 : `/api/dispensacion/solicitudes/${solicitud}/etapas/ENVIAR_AUTORIZACION`;
             const receipt = await apiFetch(endpoint,{
                 method:"POST",headers:{"Idempotency-Key":attempt.key},
-                body:JSON.stringify({nombre:file.name,contenido,vence_at,paciente_id:selectedPatient.id})
+                body:JSON.stringify({nombre:file.name,contenido,vence_at,
+                    ...(directa?{afiliado_id:selectedPatient.id}:{paciente_id:option.paciente_id})})
             });
-            const registered=receipt.datos?.solicitud_id;
-            if (receipt?.ok !== true || !Number.isSafeInteger(registered) || registered < 1 ||
-                (!directa && registered !== Number(solicitud)) ||
+            const registered=directa?receipt.datos?.autorizacion_id:receipt.datos?.solicitud_id;
+            if (receipt?.ok !== true || (directa?!registered:registered!==Number(solicitud)) ||
                 receipt.datos?.estado !== "DOCUMENTADA") {
                 throw new Error("El servidor no confirmó el registro de la autorización. Puedes reintentar el envío.");
             }
             resetSelection();
-            notice.textContent=`Autorización de la solicitud #${registered} enviada a la farmacia asignada.`;
+            notice.textContent=directa?"Autorización enviada a la farmacia asignada. Quedó pendiente de la fórmula."
+                :`Autorización de la solicitud #${registered} enviada a la farmacia asignada.`;
             try { await load(); }
             catch { notice.textContent += " El historial se actualizará al consultar de nuevo."; }
         });
