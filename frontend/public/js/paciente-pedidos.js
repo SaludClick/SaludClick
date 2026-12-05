@@ -14,18 +14,32 @@ export const pedidoEtiqueta = order => states[pedidoEstado(order)]?.[0] || pedid
 export const constanciaUrl = (order, source) => order.tipo_entrega === 'DOMICILIO' && Number.isSafeInteger(order.id)
     ? '/pages/constancia-entrega.html?solicitud=' + order.id + (source === 'historial' ? '&desde=historial' : '') : null;
 
-export function progress(order) {
-    const current = states[pedidoEstado(order)]?.[1];
+const dashboardStages = [
+    ['Recibido', 'file-medical'], ['Preparado', 'box'], ['Enviado', 'truck'],
+    ['En camino', 'truck'], ['Entregado', 'circle-check']
+];
+const dashboardProgress = {
+    PENDIENTE: 0, DOCUMENTADA: 0, APROBADA: 0, AUTORIZADA: 0, ASIGNADA: 0, PREPARANDO: 0,
+    PREPARADA: 1, LISTA: 1, ENTREGADA: 4
+};
+
+export function progress(order, { dashboard = false } = {}) {
+    const state = pedidoEstado(order);
+    const current = dashboard
+        ? (state === 'EN_REPARTO' ? (order.visita_iniciada === true ? 3 : 2) : dashboardProgress[state])
+        : states[state]?.[1];
     if (current === undefined) return null;
     const list = document.createElement('ol');
     list.className = 'patient-stage';
     list.setAttribute('aria-label', 'Etapas del pedido');
-    const stages = [
+    const stages = dashboard ? dashboardStages : [
         ['Solicitud recibida', 'file-medical'], ['Pedido aceptado', 'check'],
         ['En preparación', 'box'], ['En ruta', 'truck'], ['Entregado', 'circle-check']
     ];
     stages.forEach(([label, icon], index) => {
-        if (index === 3 && order.tipo_entrega === 'RECOGER' && current !== 3) return;
+        const transit = index === 3 || (dashboard && index === 2);
+        const inTransit = current === 3 || (dashboard && current === 2);
+        if (transit && order.tipo_entrega === 'RECOGER' && !inTransit) return;
         const step = document.createElement('li');
         const symbol = document.createElement('i');
         symbol.className = 'fa-solid fa-' + icon;

@@ -19,7 +19,9 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
         const title = document.createElement("p");
         title.textContent = `Pedido #${order.id} · ${pedidoEtiqueta(order)}`;
         tracking.append(title);
-        const stages = progress(order);
+        const stages = progress(order, { dashboard: true });
+        const stage = stages?.querySelector('[aria-current="step"]')?.textContent;
+        if (stage && order.estado_dispensacion === "EN_REPARTO") title.textContent = `Pedido #${order.id} · ${stage}`;
         if (stages) tracking.append(stages);
     }
     let generation = 0;
@@ -116,9 +118,10 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
         if (identityStatus) identityStatus.hidden = false;
         identity?.setAttribute("aria-busy", "false");
         tracking.setAttribute("aria-busy", "false");
-        if (profile.status === "fulfilled" && !invalidIdentity && orders.status === "fulfilled" && Array.isArray(orders.value.pedidos)) {
+        if (!invalidIdentity && orders.status === "fulfilled" && Array.isArray(orders.value.pedidos)) {
             showLatestOrder([...orders.value.pedidos].sort((a, b) => new Date(b.fecha) - new Date(a.fecha) || b.id - a.id));
         } else {
+            if (invalidIdentity || orders.reason?.status === 403) tracking.replaceChildren();
             trackingStatus.textContent = "No se pudo verificar el seguimiento de tus pedidos.";
         }
         if (invalidIdentity) {
@@ -145,6 +148,7 @@ if (checkAuthGuard()) document.addEventListener("DOMContentLoaded", () => {
     }
     load();
     window.setInterval(() => { if (!document.hidden) void load(true); }, 15000);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) void load(true); });
     window.addEventListener("pageshow", event => { if (event.persisted) load(); });
     window.addEventListener("storage", event => {
         if (event.key === null || ["saludclick_token", "saludclick_user"].includes(event.key)) load();

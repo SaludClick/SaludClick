@@ -267,7 +267,7 @@ async function crearPedidoConPago({
 async function listarPedidosUsuario(usuarioId) {
     const { rows } = await pool.query(
         `SELECT s.id, s.fecha, s.estado, s.tipo_entrega, s.direccion, s.solo_formula,
-                d.estado AS estado_dispensacion,
+                d.estado AS estado_dispensacion, d.visita_iniciada,
                 (s.solo_formula AND s.estado IN ('PENDIENTE','APROBADA') AND d.estado IN ('DOCUMENTADA','AUTORIZADA')
                  AND d.autorizacion_pdf IS NOT NULL AND d.vence_at>clock_timestamp()
                  AND NOT EXISTS (SELECT 1 FROM farmacia_formulas_autorizadas g
