@@ -61,8 +61,10 @@ async function transaccionRecuperacion(usuarioId, operacion) {
     const connection = await pool.connect();
     try {
         await connection.query("BEGIN");
-        await connection.query("SELECT id FROM usuarios WHERE id = $1 FOR UPDATE", [usuarioId]);
-        await operacion(connection);
+        const { rows: [cuenta] } = await connection.query(
+            `SELECT (rol_id=2 AND alta_diferenciada AND password='!ACTIVACION_PENDIENTE') AS vincular_farmacia
+             FROM usuarios WHERE id=$1 FOR UPDATE`, [usuarioId]);
+        await operacion(connection, cuenta);
         await connection.query("COMMIT");
     } catch (error) {
         await connection.query("ROLLBACK");
@@ -94,12 +96,28 @@ const buscarTokenRecuperacion = async (tokenHash) => {
 };
 
 const actualizarPassword = (usuarioId, passwordHash, tokenId) =>
-    transaccionRecuperacion(usuarioId, async connection => {
+    transaccionRecuperacion(usuarioId, async (connection, cuenta) => {
         const consumed = await connection.query(
             "DELETE FROM tokens_recuperacion WHERE id = $1 AND usuario_id = $2 AND expira_en > (clock_timestamp() AT TIME ZONE 'UTC') RETURNING id",
             [tokenId, usuarioId]
         );
         if (!consumed.rows.length) throw new PublicError("El enlace es inválido o ya expiró.");
+        if (cuenta?.vincular_farmacia) {
+            const { rows: [alta] } = await connection.query(
+                `SELECT a.actor_id
+                 FROM administrative_audit a
+                 JOIN usuarios admin ON admin.id=a.actor_id AND admin.rol_id=1 AND admin.estado='ACTIVO'
+                 WHERE a.accion='USUARIO_CREADO' AND a.entidad='USUARIO' AND a.resultado='EXITO'
+                   AND a.registro_id=$1::int::text
+                   AND NOT EXISTS (SELECT 1 FROM afiliado_cuentas_origen WHERE usuario_id=$1)
+                 ORDER BY a.id DESC LIMIT 1 FOR SHARE OF admin`, [usuarioId]);
+            if (alta) {
+                const { linkPatients } = require('./administrative-patient-link.repository');
+                await linkPatients({
+                    $queryRawUnsafe: async (sql, ...params) => (await connection.query(sql, params)).rows
+                }, alta.actor_id, usuarioId);
+            }
+        }
         await connection.query(
             `UPDATE usuarios SET password = $1,
              correo_verificado_at = CASE WHEN password = '!ACTIVACION_PENDIENTE' THEN clock_timestamp() ELSE correo_verificado_at END,

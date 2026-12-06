@@ -26,6 +26,8 @@ test("consumir la invitación verifica el correo y conserva inactivo al personal
             INSERT INTO roles(id,nombre) VALUES (1,'ADMINISTRADOR'),(2,'PACIENTE'),(3,'FARMACIA'),(4,'EPS');
             CREATE TABLE usuarios (id int PRIMARY KEY, rol_id int, estado text, password text);
             CREATE TABLE tokens_recuperacion (id serial PRIMARY KEY, usuario_id int, expira_en timestamp);
+            CREATE TABLE administrative_audit (id int PRIMARY KEY, actor_id int, accion text, entidad text, resultado text, registro_id text);
+            CREATE TABLE afiliado_cuentas_origen (usuario_id int PRIMARY KEY);
         `);
         const migration = resolve(__dirname, "../prisma/migrations/20261123235500_alta_diferenciada/migration.sql");
         await db.exec(readFileSync(migration, "utf8"));

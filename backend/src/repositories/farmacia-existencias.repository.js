@@ -72,10 +72,7 @@ async function reservasGlobales(tx, ids) {
     return new Map(rows.map(row => [row.medicamento_id, Number(row.reservado)]));
 }
 async function detalle(id,catalogo=false){
-    return prisma.medicamento.findUnique({
-        where: { id },
-        select: catalogo ? { ...detailSelect, unidades_por_caja: true } : detailSelect
-    });
+    return prisma.medicamento.findUnique({ where:{id},select:detailSelect });
 }
 async function exportar(options) {
     return prisma.medicamento.findMany({where:whereFor(options),take:50001,orderBy:[{nombre:'asc'},{id:'asc'}],select:baseSelect});
