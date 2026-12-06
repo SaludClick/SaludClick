@@ -360,8 +360,10 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
         const feedback = node('p', ''); feedback.setAttribute('role', 'status');
         const save = node('button', 'Enviar pedido'); save.type = 'button';
         const { courier, address, loadCouriers } = courierFields(editor, order, feedback, updateSend);
+        const unidadesPorFormato = item => item.formato === 'caja' ? item.unidadesPorCaja : 1;
         function updateSend() {
-            save.toggleAttribute('data-awaiting-authorization', chosen.size === 0 || !courier.value);
+            save.toggleAttribute('data-awaiting-authorization', chosen.size === 0 || !courier.value
+                || [...chosen.values()].some(item => !unidadesPorFormato(item)));
             controls();
         }
         const chosen = itemDrafts.get(order.id) ||
@@ -378,12 +380,53 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
             for (const [id, item] of chosen) {
                 const line = node('li', '');
                 const label = node('label', item.nombre + ' ');
-                const quantity = node('input', ''); quantity.type = 'number'; quantity.min = '1'; quantity.max = String(Math.min(99,item.stockDisponible ?? 99)); quantity.value = item.cantidad;
+                const quantity = node('input', ''); quantity.type = 'number'; quantity.min = '1'; quantity.value = item.cantidad;
                 quantity.addEventListener('input', () => { item.cantidad = quantity.valueAsNumber; keepDraft(); });
                 label.append(quantity);
+                const formato = node('select', '');
+                formato.setAttribute('aria-label', 'Formato de cantidad para ' + item.nombre);
+                for (const [value, text] of [['unidad', 'Unidad'], ['caja', 'Caja']]) {
+                    const option = node('option', text); option.value = value; formato.append(option);
+                }
+                formato.value = item.formato ?? 'unidad';
+                const datoCaja = node('small', '');
+                datoCaja.setAttribute('role', 'status');
+                function mostrarFormato() {
+                    const unidades = unidadesPorFormato(item);
+                    quantity.disabled = !unidades;
+                    quantity.max = String(Math.floor(Math.min(99, item.stockDisponible ?? 99) / (unidades || 1)));
+                    datoCaja.textContent = item.formato !== 'caja' ? '' : unidades
+                        ? `${unidades} unidades por caja`
+                        : item.consultandoCaja ? 'Consultando unidades por caja…'
+                            : item.errorCaja || 'Este medicamento no tiene unidades por caja registradas.';
+                }
+                formato.addEventListener('change', async () => {
+                    item.formato = formato.value;
+                    keepDraft();
+                    if (item.formato === 'caja' && !item.unidadesPorCaja && !item.consultandoCaja) {
+                        item.consultandoCaja = true;
+                        item.errorCaja = '';
+                        mostrarFormato();
+                        updateSend();
+                        try {
+                            const { medicamento } = await request(`/api/farmacia/medicamentos/${id}`);
+                            const unidades = medicamento?.unidades_por_caja;
+                            if (Number.isSafeInteger(unidades) && unidades > 0) item.unidadesPorCaja = unidades;
+                        } catch {
+                            item.errorCaja = 'No se pudieron consultar las unidades por caja.';
+                        } finally {
+                            item.consultandoCaja = false;
+                            if (chosen.get(id) === item) {
+                                if (line.isConnected) { mostrarFormato(); updateSend(); }
+                                else render();
+                            }
+                        }
+                    } else { mostrarFormato(); updateSend(); }
+                });
                 const remove = node('button', 'Quitar'); remove.type = 'button';
                 remove.addEventListener('click', () => { chosen.delete(id); keepDraft(); render(); });
-                line.append(label, remove); list.append(line);
+                line.append(label, formato, datoCaja, remove); list.append(line);
+                mostrarFormato();
             }
             updateSend();
         }
@@ -459,9 +502,13 @@ export function initFarmaciaSolicitudes({ root = document, request = apiFetch, i
         save.addEventListener('click', async () => {
             if (writing || stale || !courier.reportValidity() || !address.reportValidity()) return;
             const selected = [...chosen];
-            const items = selected.map(([medicamentoId,{cantidad}]) => ({medicamentoId,cantidad}));
-            if (!items.length || items.length > 50 || selected.some(([,item])=>!Number.isInteger(item.cantidad)||item.cantidad<1||item.cantidad>Math.min(99,item.stockDisponible??99))) {
-                feedback.textContent = 'Selecciona de 1 a 50 medicamentos y registra cantidades enteras dentro de las existencias disponibles, con un máximo de 99 por medicamento.'; return;
+            const items = selected.map(([medicamentoId,item]) => ({
+                medicamentoId, cantidad: item.cantidad * unidadesPorFormato(item)
+            }));
+            if (!items.length || items.length > 50 || selected.some(([,item], index) =>
+                !Number.isInteger(item.cantidad) || item.cantidad < 1 || !Number.isSafeInteger(items[index].cantidad)
+                || items[index].cantidad > Math.min(99,item.stockDisponible??99))) {
+                feedback.textContent = 'Selecciona de 1 a 50 medicamentos y registra cantidades enteras dentro de las existencias disponibles, con un máximo de 99 unidades por medicamento.'; return;
             }
             const delivery = { domiciliario_id: Number(courier.value), direccion: address.value.trim() };
             if (!delivery.direccion) { feedback.textContent = 'Registra la dirección de entrega.'; return; }

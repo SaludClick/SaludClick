@@ -6,15 +6,17 @@ const prefijo = catalogo ? 'catalogoFarmacia' : 'inventarioFarmacia';
 <section id={catalogo ? 'medicamentos' : 'inventarioFarmacia'} class="farmacia-existencias" data-existencias={tipo} aria-labelledby={catalogo ? "farmaciaMedicamentosTitle" : undefined} aria-label={catalogo ? undefined : 'Existencias de inventario'} tabindex="-1">
   {catalogo ? <slot /> : <>
   <div class="inventory-toolbar">
-    <p class="farmacia-existencias-note" data-existencias-part="alcance">Catálogo global · Sin titularidad verificada</p>
-    <button type="button" data-existencias-part="excel"><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Descargar Excel</button>
+    <p class="farmacia-existencias-note" data-existencias-part="alcance"></p>
+    <button type="button" data-existencias-part="excel" disabled><i class="fa-solid fa-file-excel" aria-hidden="true"></i> Descargar Excel</button>
   </div>
   <p data-existencias-part="excel-status" role="status" aria-live="polite" hidden></p>
   <div class="farmacia-existencias-stats" aria-label="Resumen de inventario y solicitudes">
     <article><strong data-existencias-count="medicamentosDisponibles">—</strong><span>Medicamentos disponibles</span></article>
     <article><strong data-existencias-count="unidadesDisponibles">—</strong><span>Unidades disponibles</span></article>
-    <article><strong data-existencias-count="stockBajo">—</strong><span>Stock bajo</span></article>
+    <article><strong data-existencias-count="stockBajo">—</strong><span>Medicamentos con stock bajo</span></article>
     <article><strong data-existencias-count="agotados">—</strong><span>Medicamentos agotados</span></article>
+    <article><strong data-existencias-count="unidadesEnviadas">—</strong><span>Unidades de medicamentos enviadas</span></article>
+    <article><strong data-existencias-count="unidadesEntregadas">—</strong><span>Unidades de medicamentos entregadas</span></article>
     <article><strong data-existencias-count="solicitudesRecibidas">—</strong><span>Solicitudes recibidas</span></article>
     <article><strong data-existencias-count="solicitudesPendientes">—</strong><span>Solicitudes pendientes</span></article>
     <article><strong data-existencias-count="solicitudesAtendidas">—</strong><span>Solicitudes atendidas (aprobadas)</span></article>
@@ -23,6 +25,7 @@ const prefijo = catalogo ? 'catalogoFarmacia' : 'inventarioFarmacia';
     <article><strong data-existencias-count="solicitudesEntregadas">—</strong><span>Solicitudes entregadas</span></article>
     <article><strong data-existencias-count="solicitudesCanceladas">—</strong><span>Solicitudes rechazadas o canceladas</span></article>
   </div>
+  <p>Los indicadores y el Excel abarcan todos los registros. Los filtros se aplican a la tabla.</p>
   <p data-existencias-part="indicadores-status" role="status" aria-live="polite"></p>
   <p data-existencias-part="integridad" role="status"></p>
   <form id="buscarInventario" data-existencias-part="form" class="farmacia-existencias-filters">
@@ -50,7 +53,7 @@ const prefijo = catalogo ? 'catalogoFarmacia' : 'inventarioFarmacia';
   <div class="farmacia-table">
     <table class="farmacia-existencias-table">
       <caption class:list={{"farmacia-catalogo-caption": catalogo}}>{catalogo ? 'Catálogo de medicamentos' : 'Existencias registradas'}</caption>
-      <thead><tr>{(catalogo ? ['Fotografía y nombre', 'Presentación', 'Cantidad', 'Stock mínimo', 'Publicación', 'Disponibilidad', 'Acciones'] : ['Medicamento', 'Cantidad', 'Stock mínimo', 'Unidades reservadas', 'Estado', 'Detalle']).map(titulo => <th scope="col">{titulo}</th>)}</tr></thead>
+      <thead><tr>{(catalogo ? ['Fotografía y nombre', 'Presentación', 'Cantidad', 'Stock mínimo', 'Publicación', 'Disponibilidad', 'Acciones'] : ['Medicamento', 'Stock disponible', 'Stock mínimo', 'Unidades reservadas', 'Estado', 'Unidades enviadas', 'Unidades entregadas', 'Detalle']).map(titulo => <th scope="col">{titulo}</th>)}</tr></thead>
       <tbody id={catalogo ? 'farmaciaMedicamentos' : 'farmaciaInventory'} data-existencias-part="lista" aria-busy="true"></tbody>
     </table>
   </div>

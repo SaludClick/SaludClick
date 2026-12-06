@@ -143,6 +143,11 @@
     -webkit-line-clamp: 3;
 }
 
+.catalogo-publico-disponibilidad[data-disponible="true"] { color: #17643d; }
+.catalogo-publico-disponibilidad[data-disponible="false"] { color: #a12622; }
+html[data-theme="dark"] .catalogo-publico-disponibilidad[data-disponible="true"] { color: #8be3ac; }
+html[data-theme="dark"] .catalogo-publico-disponibilidad[data-disponible="false"] { color: #ff9b97; }
+
 .catalogo-publico-lista a {
     display: inline-flex;
     margin-block-start: auto;

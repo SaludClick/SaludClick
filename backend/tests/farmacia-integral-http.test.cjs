@@ -283,7 +283,7 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
         const readAfter=await fetch(origin+afterPhoto.imagen);
         assert.equal((await sharp(Buffer.from(await readAfter.arrayBuffer())).metadata()).width,14);
         await visit('/');
-        await until(()=>evaluate(`(()=>{const card=[...document.querySelectorAll('#catalogo-publico-lista article')].find(el=>el.textContent.includes(${JSON.stringify(edited)}));if(!card)return false;card.scrollIntoView();return card.textContent.includes('Stock bajo')&&card.querySelector('img').naturalWidth===14;})()`));
+        await until(()=>evaluate(`(()=>{const card=[...document.querySelectorAll('#catalogo-publico-lista article')].find(el=>el.textContent.includes(${JSON.stringify(edited)}));if(!card)return false;card.scrollIntoView();return card.querySelector('strong').textContent==='Disponible'&&card.querySelector('img').naturalWidth===14;})()`));
         await visit('/pages/medicamentos.html');
         await until(()=>evaluate(`[...document.querySelectorAll('#catalogoMedicamentos .mc-card')].some(el=>el.textContent.includes(${JSON.stringify(edited)})&&el.textContent.includes('Disponible')&&el.querySelector('img').naturalWidth===14)`));
         await visit(farm);
@@ -386,9 +386,9 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
         if(previousCatalog===undefined)delete process.env.FARMACIA_CATALOGO_ENABLED;else process.env.FARMACIA_CATALOGO_ENABLED=previousCatalog;
     }
 });
-test('HTTP con PostgreSQL: exportación autenticada respeta todos los filtros y Excel se vuelve a abrir',async()=>{
+test('HTTP con PostgreSQL: exportación autenticada abre el inventario completo en tres hojas',async()=>{
     const result=await request('/farmacia/inventario/reporte.xlsx?buscar=Medicamento&disponibilidad=disponibles');assert.equal(result.status,200);assert.match(result.headers.get('content-disposition'),/Inventario_SaludClick_.*\.xlsx/);
-    const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(result.data);assert.equal(workbook.worksheets.length,2);assert.equal(workbook.getWorksheet('Inventario').rowCount,3);
+    const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(result.data);assert.deepEqual(workbook.worksheets.map(sheet=>sheet.name),['Resumen','Medicamentos','Solicitudes']);
     assert.equal((await request('/farmacia/inventario/reporte.xlsx',{role:2,id:2})).status,403);
     assert.equal((await request('/farmacia/inventario/reporte.xlsx?farmacia_id=4')).status,400);
 });
@@ -696,7 +696,10 @@ test('HTTP: existencias propias, varios medicamentos y fórmula, entrega idempot
     assert.equal((await request('/admin/farmacias/3/existencias/ingresos',{id:1,role:1,method:'POST',body:receipt})).status,200);
     assert.equal((await request('/admin/farmacias/3/existencias/ingresos',{id:1,role:1,method:'POST',body:receipt})).data.repetido,true);
     assert.equal((await request('/farmacia/existencias?farmaciaId=4')).status,400);
-    assert.equal((await request('/farmacia/existencias',{id:4})).data.medicamentos.length,0);
+    const otroInventario=await request('/farmacia/existencias',{id:4});
+    assert.equal(otroInventario.status,200);
+    assert.equal(otroInventario.data.alcance.tipo,'CATALOGO_GLOBAL');
+    assert.ok(otroInventario.data.medicamentos.every(m=>m.reservado===null));
     assert.equal((await request('/farmacia/existencias/1',{id:4})).status,404);
     for(const role of [1,2,4])assert.equal((await request('/farmacia/existencias',{id:role===1?1:2,role})).status,403);
     const detail=await request('/farmacia/pedidos/1');assert.equal(detail.data.pedido.detalles.length,2);assert.equal(detail.data.pedido.formulas[0].id,1);
@@ -707,8 +710,8 @@ test('HTTP: existencias propias, varios medicamentos y fórmula, entrega idempot
         const response=await request('/farmacia/pedidos/1/estado',{method:'PATCH',body});assert.equal(response.status,200,JSON.stringify(response.data));if(estado==='ENTREGADA')delivered=body;
     }
     assert.equal((await request('/farmacia/pedidos/1/estado',{method:'PATCH',body:delivered})).data.repetido,true);
-    const stock=await request('/farmacia/existencias');assert.equal(stock.data.alcance.tipo,'FARMACIA_PROPIA');assert.equal(stock.data.medicamentos.find(m=>m.id===1).stock,5);assert.equal(stock.data.medicamentos.find(m=>m.id===100).entregados,2);
-    const excel=await request('/farmacia/existencias/reporte.xlsx');assert.equal(excel.status,200);const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(excel.data);assert.equal(workbook.getWorksheet('Inventario').getCell('H1').value,'Unidades entregadas');
+    const stock=await request('/farmacia/existencias?buscar=Segundo%20medicamento');assert.equal(stock.data.alcance.tipo,'CATALOGO_GLOBAL');assert.equal(stock.data.medicamentos.find(m=>m.id===100).stock,15);assert.equal(stock.data.medicamentos.find(m=>m.id===100).entregados,2);
+    const excel=await request('/farmacia/existencias/reporte.xlsx?version='+stock.data.version);assert.equal(excel.status,200);const workbook=new ExcelJS.Workbook();await workbook.xlsx.load(excel.data);assert.equal(workbook.getWorksheet('Medicamentos').getCell('H1').value,'Unidades entregadas');
     const stats=await request('/farmacia/dashboard/estadisticas');assert.equal(stats.data.indicadores.medicamentosDisponibles,0);assert.equal(stats.data.indicadores.medicamentosEntregados,5);assert.equal(stats.data.indicadores.pacientesAtendidos,1);assert.equal(stats.data.indicadores.solicitudesCompletadas,1);
     assert.equal(stats.data.graficos.completadasMes.reduce((n,r)=>n+r.total,0),1);assert.equal(stats.data.alertasStock.length,2);
     const notifications=await request('/farmacia/notificaciones');assert.ok(notifications.data.notificaciones.some(n=>n.solicitud?.paciente==='Ana Uno'));

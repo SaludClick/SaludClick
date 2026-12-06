@@ -68,7 +68,12 @@ test('navegador: siete pantallas independientes, permisos, módulos aislados, ll
                 if (denyOrders) { res.statusCode = 503; return send({ ok: false, codigo: 'FARMACIA_PEDIDOS_TITULARIDAD_PENDIENTE', mensaje: 'Falta titularidad verificable del pedido.' }); }
                 return send({ ok: true, resumen: { pendientes: 0, preparando: 0, listas: 0, entregadas: 0 }, pedidos: [], paginacion: { pagina: 1, tamano: 25, total: 0, paginas: 0 } });
             }
-            if (['/api/farmacia/inventario','/api/farmacia/medicamentos'].includes(url.pathname)) return send({ ok: true, resumen: { total: 0, disponibles: 0, agotados: 0, inconsistentes: 0, desconocidos: 0 }, medicamentos: [], paginacion: { pagina: 1, tamano: 25, total: 0, paginas: 0 } });
+            if (url.pathname === '/api/farmacia/inventario') return send({
+                ok: true, version: 'version-inventario', alcance: { descripcion: 'Stock del catálogo autorizado' },
+                resumen: { unidadesEnviadas: 7, unidadesEntregadas: 5 },
+                medicamentos: [], paginacion: { pagina: 1, tamano: 10, total: 0, paginas: 0 }
+            });
+            if (url.pathname === '/api/farmacia/medicamentos') return send({ ok: true, resumen: { total: 0, disponibles: 0, agotados: 0, inconsistentes: 0, desconocidos: 0 }, medicamentos: [], paginacion: { pagina: 1, tamano: 25, total: 0, paginas: 0 } });
             if (url.pathname === '/api/farmacia/notificaciones') { res.statusCode = 503; return send({ ok: false, codigo: 'FARMACIA_NOTIFICACIONES_NO_DISPONIBLES', mensaje: 'Las notificaciones de Farmacia aún no están disponibles.' }); }
             if (url.pathname === '/api/chat/conversaciones') return send({ ok: true, conversaciones: [] });
             if (url.pathname === '/api/auth/profile') return send({ ok: true, usuario: { id: 30, nombre: 'Farmacia', apellido: 'Prueba', correo: 'test@example.test' } });
@@ -100,6 +105,11 @@ test('navegador: siete pantallas independientes, permisos, módulos aislados, ll
                 await until(() => evaluate('document.querySelector("[data-entregas-estado]").textContent === "No se encontraron entregas."'));
             }
             if (['inventario','medicamentos'].includes(module)) await until(() => evaluate('document.querySelector("tbody").getAttribute("aria-busy") === "false"'));
+            if (module === 'inventario') {
+                assert.equal(await evaluate('document.querySelector("[data-existencias-count=unidadesEnviadas]").textContent'), '7');
+                assert.equal(await evaluate('document.querySelector("[data-existencias-count=unidadesEntregadas]").textContent'), '5');
+                assert.equal(await evaluate('document.querySelector("[data-existencias-part=excel]").disabled'), false);
+            }
             if (module === 'perfil') await until(() => evaluate('document.querySelector("#nombre").value === "Farmacia Prueba"'));
             if (module === 'notificaciones') await until(() => evaluate('document.querySelector("#farmaciaNotificationsStatus").getAttribute("role") === "alert"'));
             if (module === 'medicamentos') {

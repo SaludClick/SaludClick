@@ -25,15 +25,9 @@ function tarjeta(medicamento) {
     imagen.src = imagenSegura(medicamento.imagen);
     elemento.append(imagen, nodo('h3', medicamento.nombre));
     if (medicamento.descripcion) elemento.append(nodo('p', medicamento.descripcion));
-    if (medicamento.presentacion) elemento.append(nodo('p', medicamento.presentacion));
-    const precio = Number(medicamento.precio);
-    if (Number.isFinite(precio) && precio > 0) {
-        const formatoPrecio = new Intl.NumberFormat('es-CO', {
-            style: 'currency', currency: 'COP', maximumFractionDigits: 2
-        });
-        elemento.append(nodo('p', formatoPrecio.format(precio)));
-    }
-    const disponibilidad = nodo('strong', medicamento.stockBajo ? 'Stock bajo' : medicamento.disponible ? 'Disponible' : 'Agotado');
+    const disponibilidad = nodo('strong', medicamento.disponible ? 'Disponible' : 'Agotado');
+    disponibilidad.className = 'catalogo-publico-disponibilidad';
+    disponibilidad.dataset.disponible = String(medicamento.disponible);
     const consultar = nodo('a', 'Consultar');
     consultar.className = 'btn-outline';
     consultar.href = '/pages/medicamentos.html?' + new URLSearchParams({ buscar: medicamento.nombre });

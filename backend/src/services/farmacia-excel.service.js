@@ -59,3 +59,64 @@ async function exportar(query,repo=require('../repositories/farmacia-existencias
     return generar(rows,new Date(),options);
 }
 module.exports={safe,generar,exportar};
+
+async function generarInventario(snapshot, indicadores, estadoSolicitud, now = new Date()) {
+    const book = new ExcelJS.Workbook();
+    book.creator = 'SaludClick';
+    book.created = now;
+    function hoja(nombre, columnas) {
+        const ws = book.addWorksheet(nombre, { views: [{ state: 'frozen', ySplit: 1 }] });
+        ws.columns = columnas.map(([header, width]) => ({ header, width }));
+        ws.headerFooter.oddHeader = 'SaludClick';
+        return ws;
+    }
+    function formato(ws, totales) {
+        ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: ws.rowCount, column: ws.columns.length } };
+        if (totales) ws.addRow(totales);
+        ws.eachRow((row, n) => {
+            row.alignment = { vertical: 'middle', wrapText: true };
+            if (n === 1 || (totales && n === ws.rowCount)) {
+                row.font = { bold: true, color: { argb: 'FFFFFFFF' } };
+                row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF145C45' } };
+                row.height = 32;
+            } else if (n % 2 === 0) {
+                row.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF7F3' } };
+            }
+        });
+    }
+
+    const resumen = hoja('Resumen', [['Indicador', 53], ['Valor', 44]]);
+    resumen.addRows([['Farmacia', safe(snapshot.farmacia)], ['Fecha y hora de generación (UTC)', now],
+        ['Alcance de existencias', snapshot.alcance.descripcion],
+        ...Object.entries(indicadores).map(([key, label]) => [label, snapshot.resumen[key] ?? 'No disponible'])]);
+    resumen.getCell('B3').numFmt = 'yyyy-mm-dd hh:mm:ss';
+    formato(resumen);
+
+    const medicamentos = hoja('Medicamentos', [['Código', 22], ['Medicamento', 44], ['Categoría', 27],
+        ['Presentación', 32], ['Stock disponible', 19], ['Stock mínimo', 16], ['Unidades enviadas', 20],
+        ['Unidades entregadas', 21], ['Estado de disponibilidad', 30]]);
+    for (const m of snapshot.medicamentos) {
+        medicamentos.addRow([safe(m.codigo_fuente || m.id), safe(m.nombre), safe(m.categoria), safe(m.presentacion),
+            m.stock, m.stock_minimo, m.enviados, m.entregados, m.estadoInventario]);
+    }
+    for (const col of [5, 6, 7, 8]) medicamentos.getColumn(col).numFmt = '#,##0';
+    formato(medicamentos, ['Totales', null, null, null, snapshot.resumen.unidadesDisponibles,
+        null, snapshot.resumen.unidadesEnviadas, snapshot.resumen.unidadesEntregadas]);
+
+    const solicitudes = hoja('Solicitudes', [['Número de solicitud', 24], ['Fecha de recepción (UTC)', 28],
+        ['Código', 22], ['Medicamento', 44], ['Cantidad solicitada', 23], ['Estado', 23], ['Fecha de entrega (UTC)', 28]]);
+    let cantidad = 0;
+    for (const p of snapshot.pedidos ?? []) {
+        for (const item of p.items.length ? p.items : [{}]) {
+            cantidad += item.cantidad ?? 0;
+            solicitudes.addRow([p.id, p.recepcion, safe(item.codigo_fuente || item.id), safe(item.nombre), item.cantidad,
+                estadoSolicitud[p.estado] ?? 'Sin estado registrado', p.entrega]);
+        }
+    }
+    solicitudes.getColumn(2).numFmt = solicitudes.getColumn(7).numFmt = 'yyyy-mm-dd hh:mm:ss';
+    solicitudes.getColumn(5).numFmt = '#,##0';
+    formato(solicitudes, [snapshot.pedidos ? `Total solicitudes: ${snapshot.pedidos.length}` : 'No disponible',
+        null, null, null, snapshot.pedidos ? cantidad : null]);
+    return Buffer.from(await book.xlsx.writeBuffer());
+}
+module.exports.generarInventario = generarInventario;
