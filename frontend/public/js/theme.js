@@ -1,5 +1,6 @@
 ﻿(() => {
-    const key = "saludclick_theme";
+    const key = document.currentScript?.dataset.preferenceKey || "saludclick_theme";
+    const publicCorner = document.currentScript?.hasAttribute("data-theme-corner");
     const root = document.documentElement;
     const system = window.matchMedia("(prefers-color-scheme: dark)");
     let preference = "system";
@@ -44,7 +45,15 @@
             ? panel.querySelector(".ad-topbar .ad-actions, .admin-topbar")
             : document.querySelector("header.navbar .nav-container, main.ad-main > .ad-heading");
         const back = document.querySelector(".auth-back-link");
-        if (header) header.append(button);
+        if (publicCorner) {
+            const space = document.createElement("span");
+            space.className = "public-theme-space";
+            space.setAttribute("aria-hidden", "true");
+            if (header) header.append(space);
+            else if (back) back.after(space);
+            button.classList.add("public-theme-corner");
+            document.body.prepend(button);
+        } else if (header) header.append(button);
         else if (back) back.after(button);
         else {
             button.classList.add("saludclick-theme-floating");

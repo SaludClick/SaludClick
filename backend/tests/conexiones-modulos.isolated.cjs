@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const { randomUUID, randomBytes } = require('node:crypto');
+const { randomUUID, randomBytes, createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -23,7 +23,7 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
     const epsSocket = new PGLiteSocketServer({ db: eps, port: 0, host: "127.0.0.1", maxConnections: 1 });
     const privateRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'saludclick-modulos-'));
     const downloadFolder = path.join(privateRoot, 'descarga');
-    let pool, prisma, server, pharmacyBrowser, patientBrowser;
+    let pool, prisma, server, pharmacyBrowser, patientBrowser, evidenceBrowser;
     const cache = (name, exports) => { require.cache[require.resolve(name)] = { exports, loaded: true }; };
     try {
         const migrations = path.join(__dirname, '../prisma/migrations');
@@ -104,7 +104,8 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
             if (response.status !== status) assert.fail(method + ' ' + route + ' → ' + response.status + ' ' + await response.text());
             if(binary){
                 assert.equal(response.headers.get('cache-control'),'no-store');
-                const type=route.includes('/documento-identidad')?'application/octet-stream':'application/pdf';
+                const type=typeof binary === 'string' ? binary :
+                    route.includes('/documento-identidad')?'application/octet-stream':'application/pdf';
                 assert.equal(response.headers.get('content-type')?.split(';')[0],type);
                 return Buffer.from(await response.arrayBuffer());
             }
@@ -493,8 +494,9 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
             await step(5, 'INICIAR_VISITA', { visita_id });
             assert.deepEqual((await courierSummary(5)).resumen, { asignadas: 0, en_camino: 1, completadas: 0 });
             await step(5, 'RESULTADO_VISITA', { visita_id, resultado: 'ENTREGADA' }, 409);
+            let photo = await require('sharp')({ create: { width: 2, height: 2, channels: 3, background: 'green' } }).jpeg().toBuffer();
             const delivery = { visita_id, resultado: 'ENTREGADA', cedula: '10002',
-                comprobante: { nombre: 'comprobante.pdf', contenido: proof.toString('base64') } };
+                comprobante: { nombre: 'comprobante.jpg', contenido: photo.toString('base64') } };
             const wrong = await step(5, 'RESULTADO_VISITA', { ...delivery, cedula: '10008' }, 409);
             assert.equal(wrong.mensaje, 'La cédula no corresponde a este pedido');
             await step(5, 'RESULTADO_VISITA', { ...delivery, comprobante: { nombre: 'invalido.pdf', contenido: 'AAAA' } }, 400);
@@ -509,8 +511,70 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
                 body:{nombre:'independiente.pdf',contenido:proof.toString('base64')} });
             assert.equal(evidence.datos.sin_pedido,true);
             assert.equal(await patientState(), 'EN_REPARTO');
-            const operation = randomUUID();
+            let operation = randomUUID();
+            await request(base + '/captura', { user: 9, method: 'POST', body: { visita_id }, status: 404 });
+            const allowed = await request(base + '/captura', { user: 5, method: 'POST', body: { visita_id } });
+            delivery.captura = allowed.datos.captura;
+            await step(5, 'RESULTADO_VISITA', { ...delivery, visita_id: randomUUID() }, 409);
+            await memory.exec(`
+                CREATE FUNCTION rechazar_foto_auditoria() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'fallo de almacenamiento simulado'; END
+                $$;
+                CREATE TRIGGER rechazar_foto_auditoria BEFORE INSERT ON dispensacion_adjuntos
+                FOR EACH ROW EXECUTE FUNCTION rechazar_foto_auditoria();
+            `);
+            try {
+                await step(5, 'RESULTADO_VISITA', delivery, 503, operation);
+                assert.equal(await patientState(), 'EN_REPARTO');
+                assert.equal((await memory.query('SELECT count(*)::int AS total FROM dispensacion_adjuntos')).rows[0].total, 0);
+            } finally {
+                await memory.exec('DROP TRIGGER rechazar_foto_auditoria ON dispensacion_adjuntos');
+            }
+            let openEvidencePage;
+            if (process.env.VERIFICAR_UI_EVIDENCIA === '1') {
+                const { abrirEdge } = require('./support/afiliados-edge.cjs');
+                const { cameraScript } = require('./support/courier-camera.cjs');
+                const site = origin.slice(0, -4);
+                evidenceBrowser = await abrirEdge();
+                const { send, evaluate, until } = evidenceBrowser;
+                await send('Network.setBlockedURLs', { urls: ['https://*'] });
+                await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+                    const pageRoles = {'/pages/domiciliario.html':5, '/pages/farmacia-solicitudes.html':3, '/pages/ips.html':4,
+                        '/pages/constancia-entrega.html':2, '/pages/historial.html':2};
+                    const user = pageRoles[location.pathname];
+                    if (user) {
+                        sessionStorage.setItem('saludclick_token', ${JSON.stringify(Object.fromEntries(tokens))}[user]);
+                        sessionStorage.setItem('saludclick_user', JSON.stringify({id:user, rol:user}));
+                        if (user === 5) { ${cameraScript} }
+                    }
+                ` });
+                openEvidencePage = async route => {
+                    await send('Page.navigate', { url: site + route });
+                    await until(() => evaluate(`location.href === ${JSON.stringify(site + route)}`));
+                };
+                await openEvidencePage('/pages/domiciliario.html#enCamino');
+                await until(() => evaluate("!!document.querySelector('#enCamino .ad-primary')"));
+                await evaluate("document.querySelector('#enCamino .ad-primary').click()");
+                await until(() => evaluate("!document.querySelector('#tomarFoto').hidden"));
+                await evaluate("document.querySelector('#tomarFoto').click()");
+                const captured = await evaluate("document.querySelector('#capturaEntrega img').src.split(',')[1]");
+                photo = Buffer.from(captured, 'base64');
+                assert.ok(photo.length > 0);
+                delivery.comprobante = { nombre: 'evidencia-entrega.jpg', contenido: captured };
+                await evaluate(`{
+                    const form = document.querySelector('#enviarCaptura');
+                    form.elements.cedula.value = '10002';
+                    form.requestSubmit();
+                }`);
+                await until(() => evaluate("location.hash === '#completadas' && !!document.querySelector('#visitasCompletadas button')"));
+                await evaluate("document.querySelector('#visitasCompletadas button').click()");
+                await until(() => evaluate("document.querySelector('#verComprobante img')?.naturalWidth > 0"));
+                const { rows: [event] } = await memory.query(`SELECT clave FROM dispensacion_eventos
+                    WHERE solicitud_id=$1 AND accion='RESULTADO_VISITA' AND entrada->>'resultado'='ENTREGADA'`, [id]);
+                operation = event.clave;
+            }
             const closed = await step(5, 'RESULTADO_VISITA', delivery, 200, operation);
+            assert.equal(closed.datos.estado, 'ENTREGADA');
             assert.deepEqual(await step(5, 'RESULTADO_VISITA', delivery, 200, operation), closed);
             assert.ok(!Object.hasOwn(closed.datos,'entrega'));
             const {rows:[audit]}=await memory.query('SELECT entrada FROM dispensacion_eventos WHERE solicitud_id=$1 AND clave=$2',[id,operation]);
@@ -522,15 +586,59 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
             const courier = await courierSummary(5);
             assert.deepEqual(courier.resumen, { asignadas: 0, en_camino: 0, completadas: 1 });
             assert.equal(courier.completadas[0].solicitud_id, id);
+            assert.equal(courier.completadas[0].comprobante_id, closed.datos.comprobante_id);
             assert.deepEqual((await courierSummary(9)).completadas, []);
             await request('/dispensacion/mis-visitas?resumen=1', { user: 3, status: 403 });
             assert.deepEqual(await stock(), [7, 5]);
             assert.equal((await memory.query('SELECT count(*)::int AS total FROM dispensacion_adjuntos')).rows[0].total, 1);
             assert.deepEqual(pharmacyEvents, [[3],[3],[3]]);
             const doc = base + '/adjuntos/' + closed.datos.comprobante_id + '?tipo=comprobante';
-            for (const user of [3, 4, 5]) assert.deepEqual(await request(doc + '&descarga=1', { user, binary: true }), proof);
+            const { rows: [stored] } = await memory.query(`SELECT a.solicitud_id,a.visita_id,a.farmacia_id,a.domiciliario_id,
+                a.sha256,a.fecha,d.ips_id FROM dispensacion_adjuntos a JOIN dispensaciones_etapas d USING(solicitud_id)
+                WHERE a.id=$1`, [closed.datos.comprobante_id]);
+            assert.deepEqual([stored.solicitud_id, stored.visita_id, stored.farmacia_id, stored.domiciliario_id, stored.ips_id],
+                [id, visita_id, 3, 5, 'ips-a']);
+            assert.ok(Number.isFinite(Date.parse(stored.fecha)));
+            assert.equal(stored.sha256, createHash('sha256').update(photo).digest('hex'));
+            for (const user of [3, 4, 5]) {
+                const bytes = await request(doc + '&descarga=1', { user, binary: 'image/jpeg' });
+                assert.deepEqual(bytes, photo);
+                assert.equal(createHash('sha256').update(bytes).digest('hex'), stored.sha256);
+            }
+            await request(doc, { status: 401 });
+            await request(doc, { user: 1, status: 403 });
+            await request(doc.replace('/solicitudes/' + id + '/', '/solicitudes/' + (id + 1) + '/'), { user: 5, status: 404 });
+            const { rows: notices } = await memory.query(`SELECT destinatario_id,tipo,titulo FROM notificaciones_farmacia
+                WHERE referencia_evento=$1`, [`solicitud:${id}:comprobante:${closed.datos.comprobante_id}`]);
+            assert.deepEqual(notices, [{ destinatario_id: 3, tipo: 'SOLICITUD_ESTADO', titulo: 'Comprobante de entrega recibido' }]);
             for (const user of [6, 7, 9]) await request(doc, { user, status: 404 });
             await request(doc, { user: 2, status: 403 });
+            const copies = (await request(base + '/constancias', { user: 2 })).datos;
+            assert.equal(copies.length, process.env.SOLICITUD_HISTORICA === '1' ? 2 : 0);
+            if (openEvidencePage) {
+                const { evaluate, until, send, onEvent } = evidenceBrowser;
+                for (const route of ['/pages/farmacia-solicitudes.html', '/pages/ips.html']) {
+                    await openEvidencePage(route + '#historialEntregas');
+                    await until(() => evaluate(`!!document.querySelector('#historialEntregas [data-entrega="${operation}"]')`));
+                    await evaluate(`document.querySelector('#historialEntregas [data-entrega="${operation}"]').open = true`);
+                    let status;
+                    const unsubscribe = onEvent('Network.responseReceived', ({response}) => {
+                        if (response.url === origin + doc) status = response.status;
+                    });
+                    try {
+                        await send('Runtime.evaluate', { userGesture: true, expression:
+                            `[...document.querySelectorAll('[data-entrega="${operation}"] button')]
+                                .find(button => button.textContent === 'Ver comprobante de entrega').click()` });
+                        await until(() => status === 200);
+                    } finally { unsubscribe(); }
+                }
+                await openEvidencePage('/pages/historial.html');
+                await until(() => evaluate(`document.querySelector('#pedido-${id} [data-status="ENTREGADA"]')?.textContent === 'Entregado'`));
+                if (copies.length) {
+                    await openEvidencePage('/pages/constancia-entrega.html?solicitud=' + id);
+                    await until(() => evaluate("!document.querySelector('#copiasEntrega').hidden && document.querySelectorAll('#copiasEntrega a').length === 2"));
+                }
+            }
             const { rows: [later] } = await memory.query(`INSERT INTO formulas_medicas
                 (usuario_id,nombre_archivo,nombre_original,tipo_mime,ruta_archivo,tamano)
                 SELECT usuario_id,nombre_archivo,'formula-posterior.pdf',tipo_mime,ruta_archivo,tamano
@@ -555,7 +663,7 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
                 await request(url + '&tipo=formula&formula=' + later.id, { user, status: 404 });
                 assert.deepEqual(await request(url + '&tipo=formula&descarga=1&formula=' + first.formulas[0].id, { user, binary:true }), pdf);
                 assert.deepEqual(await request(url + '&tipo=autorizacion', { user, binary:true }), authPdf);
-                assert.deepEqual(await request(doc, { user, binary:true }), proof);
+                assert.deepEqual(await request(doc, { user, binary:'image/jpeg' }), photo);
                 assert.deepEqual(await request(url + '&tipo=formula&formula=' + first.formulas[0].id, { user, binary: true }), pdf);
                 assert.deepEqual(await request(url + '&tipo=autorizacion&descarga=1', { user, binary: true }), authPdf);
                 const filtered=(await request('/dispensacion/entregas?hasta=2000-01-01', { user })).datos;
@@ -646,6 +754,7 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
             }
         });
     } finally {
+        await evidenceBrowser?.cerrar();
         await patientBrowser?.cerrar();
         await pharmacyBrowser?.cerrar();
         await require('../src/config/eps-prisma').cerrarConexionEPS();

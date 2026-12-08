@@ -426,6 +426,7 @@ const profile = async (usuarioId) => {
 // ==========================================
 
 module.exports = {
+    enviarCorreoCuenta,
     invitarCuenta,
     register,
     login,

@@ -1,0 +1,17 @@
+.public-theme-space {
+    display: block;
+    flex: 0 0 auto;
+    width: 2.375rem;
+    height: 2.375rem;
+}
+
+.saludclick-theme.public-theme-corner {
+    position: absolute;
+    top: max(.9375rem, env(safe-area-inset-top));
+    right: max(.75rem, env(safe-area-inset-right));
+    z-index: 2001;
+}
+
+.home-page > .public-theme-corner {
+    position: fixed;
+}

@@ -2,6 +2,7 @@ const { Router } = require("express");
 const { validarJWT } = require("../middlewares/auth.middleware");
 const { createDispensacion } = require("../services/dispensacion.service");
 const { id, text } = require("../validators/administrative.validator");
+const { recoveryRateLimit } = require("../middlewares/recovery-rate-limit.middleware");
 
 function createRouter({
     service,
@@ -36,7 +37,20 @@ function createRouter({
     router.put("/farmacia/personal/:usuario", handle((req, svc) =>
         svc.habilitarFarmacia(req.usuario, id(req.params.usuario), req.body)));
     router.get("/farmacia/domiciliarios", handle((req, svc) => svc.domiciliariosFarmacia(req.usuario)));
-    router.get("/mis-visitas", handle((req, svc) => svc.misVisitas(req.usuario, req.query.resumen === "1")));
+    router.get("/mis-visitas", handle((req, svc) => svc.misVisitas(req.usuario, req.query.resumen === "1", req.query)));
+    const soloDomiciliario = (req, res, next) => (req.usuario.rol_id ?? req.usuario.rol) === 5
+        ? next() : res.status(403).json({ ok: false, mensaje: "Operación no autorizada." });
+    const limitar = (limit, scope) => recoveryRateLimit(limit, { scope, identify: req => req.usuario.id });
+    router.get("/mi-perfil", soloDomiciliario, handle((req, svc) => svc.perfilDomiciliario.consultar(req.usuario)));
+    router.put("/mi-perfil", soloDomiciliario, handle((req, svc) => svc.perfilDomiciliario.actualizar(req.usuario, req.body)));
+    router.post("/mi-perfil/correo", soloDomiciliario, limitar(5, "domiciliario-correo"),
+        handle((req, svc) => svc.perfilDomiciliario.solicitarCorreo(req.usuario, req.body)));
+    router.post("/mi-perfil/correo/confirmar", soloDomiciliario, limitar(5, "domiciliario-correo-confirmar"),
+        handle((req, svc) => svc.perfilDomiciliario.confirmarCorreo(req.usuario, req.body)));
+    router.post("/mi-perfil/password", soloDomiciliario, limitar(5, "domiciliario-password"),
+        handle((req, svc) => svc.perfilDomiciliario.cambiarPassword(req.usuario, req.body)));
+    router.post("/solicitudes/:id/captura", handle((req, svc) =>
+        svc.iniciarCaptura(req.usuario, id(req.params.id), req.body)));
     router.get("/autorizaciones", handle((req, svc) => svc.autorizacionesIps(req.usuario,req.query)));
     const responderEtapa = async (req, operation) => {
         const {destinatarios,...result}=await operation;

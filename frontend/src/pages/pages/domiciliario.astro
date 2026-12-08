@@ -1,58 +1,157 @@
 ---
 import DashboardMenu from "../../components/DashboardMenu.astro";
 import Layout from "../../layouts/Layout.astro";
+const links = [
+  ['Entregas asignadas', '#asignadas', 'fa-box'], ['En camino', '#enCamino', 'fa-truck'],
+  ['Entregas completadas', '#completadas', 'fa-circle-check'], ['Mi perfil', '#perfil', 'fa-user'],
+  ['Centro de ayuda', '#ayuda', 'fa-headset']
+] as [string, string, string][];
 ---
-<Layout title="Mis entregas | SaludClick" bodyClass="ad-workspace role-dashboard courier-page">
+<Layout title="Mis entregas | SaludClick" bodyClass="ad-workspace role-dashboard courier-page" themeKey="saludclick_theme_domiciliario">
   <link slot="head" rel="stylesheet" href="/css/administrative.css" />
-  <link slot="head" rel="stylesheet" href="/css/domiciliario.css" />
   <link slot="head" rel="stylesheet" href="/css/panel-menu.css" />
   <link slot="head" rel="stylesheet" href="/css/role-dashboard.css" />
+  <link slot="head" rel="stylesheet" href="/css/domiciliario.css" />
   <div class="ad-shell" data-panel-menu="domiciliario">
-  <DashboardMenu role="Domiciliario" home="/pages/domiciliario.html" links={[['Asignadas', '#asignadas', 'fa-box'], ['En camino', '#enCamino', 'fa-truck'], ['Completadas', '#completadas', 'fa-circle-check']]} />
-  <main class="ad-main">
-    <header class="ad-topbar">
-      <div class="panel-menu-heading">
-        <button type="button" class="admin-menu-toggle" aria-label="Abrir menú" aria-expanded="false" aria-controls="roleSidebar"><span class="panel-menu-icon" aria-hidden="true"></span></button>
-        <strong>SaludClick · Domiciliario</strong>
-      </div>
-      <button type="button" id="btnLogout">Cerrar sesión</button>
-    </header>
-    <header class="ad-heading">
-      <div><h1>Mis entregas</h1><p>Consulta tus rutas y comparte los documentos de cada visita con el paciente.</p></div>
-      <div class="ad-actions">
-        <button type="button" id="actualizarVisitas">Actualizar</button>
-      </div>
-    </header>
-    <p id="visitasEstado" role="status"></p>
-    <div id="visitas" aria-busy="true" hidden>
-      <div class="ad-grid role-metrics" aria-label="Resumen de entregas">
-        {[
-          ['asignadas', 'Asignadas', 'fa-box'],
-          ['en_camino', 'En camino', 'fa-truck'],
-          ['completadas', 'Completadas', 'fa-circle-check']
-        ].map(([key, label, icon]) => <article class:list={['ad-card ad-stat', { 'role-stat-success': key === 'completadas' }]}><i class={`fa-solid ${icon}`} aria-hidden="true"></i><span>{label}</span><strong data-visitas-metrica={key}>—</strong></article>)}
-      </div>
-      <section id="asignadas">
-        <h2>Pedidos asignados</h2><div id="visitasAsignadas" class="visitas-lista"></div>
-        <section class="ad-card visitas-lista" aria-labelledby="evidenciaAsignadaTitulo">
-          <h3 id="evidenciaAsignadaTitulo">Evidencia de entrega</h3>
-          <form id="evidenciaAsignada">
-            <label>Entrega<select name="entrega" disabled><option value="">Selecciona una entrega iniciada</option></select></label>
-            <button type="button" data-adjuntar>Adjuntar PDF o fotografía</button>
-            <label data-cedula-entrega hidden>Cédula del paciente<input name="cedula" type="text" maxlength="30" autocomplete="off" /></label>
-            <label>Archivo de evidencia<input name="evidencia" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" aria-describedby="evidenciaFormatos" /></label>
-            <p id="evidenciaFormatos">PDF, JPG, JPEG o PNG, máximo 5 MB.</p>
-            <p role="status"></p>
-            <button type="button" data-vista-previa disabled>Ver vista previa</button>
-            <button type="submit" class="ad-primary" disabled>Enviar evidencia</button>
-            <p>Enviar la evidencia confirma la entrega seleccionada.</p>
-          </form>
+    <DashboardMenu role="Domiciliario" home="/pages/domiciliario.html#inicio" links={links} />
+    <main class="ad-main">
+      <header class="ad-topbar">
+        <div class="panel-menu-heading">
+          <button type="button" class="admin-menu-toggle" aria-label="Abrir menú" aria-expanded="false" aria-controls="roleSidebar"><span class="panel-menu-icon" aria-hidden="true"></span></button>
+          <strong>Panel de entregas</strong>
+        </div>
+        <div class="ad-actions"><button type="button" id="actualizarVisitas">Actualizar</button></div>
+      </header>
+      <p id="visitasEstado" role="status"></p>
+      <div id="visitas" aria-busy="true" hidden>
+        <section id="inicio" class="courier-view">
+          <header class="ad-heading"><div><h1>Mis entregas</h1><p>Consulta tus pedidos y registra el resultado de cada visita.</p></div></header>
+          <div class="courier-metrics" aria-label="Resumen de entregas">
+            {links.slice(0, 3).map(([label, url, icon], index) => <a class="ad-card courier-metric" href={url}><i class:list={['fa-solid', icon]} aria-hidden="true"></i><strong data-visitas-metrica={['asignadas', 'en_camino', 'completadas'][index]}>—</strong><span>{label}</span></a>)}
+          </div>
         </section>
-      </section>
-      <section id="enCamino"><h2>Entregas en camino</h2><div id="visitasEnCamino" class="visitas-lista"></div></section>
-      <section id="completadas"><h2>Últimas entregas completadas</h2><div id="visitasCompletadas" class="visitas-lista"></div></section>
-    </div>
-  </main>
+        <section id="asignadas" class="courier-view" hidden><h1>Entregas asignadas</h1><div id="visitasAsignadas" class="visitas-lista"></div></section>
+        <section id="enCamino" class="courier-view" hidden><h1>En camino</h1><div id="visitasEnCamino" class="visitas-lista"></div></section>
+        <section id="completadas" class="courier-view" hidden>
+          <h1>Entregas completadas</h1>
+          <form id="filtrosHistorial" class="ad-card courier-filters">
+            <label>Pedido o destinatario<input type="search" name="buscar" maxlength="100" /></label>
+            <label>Estado<select name="estado"><option value="">Todos</option><option value="ENTREGADA">Entregada</option><option value="PARCIAL">Parcial</option></select></label>
+            <button type="submit">Buscar</button>
+          </form>
+          <div id="visitasCompletadas" class="visitas-lista"></div>
+          <div id="paginasHistorial" class="courier-actions" hidden>
+            <button type="button" id="paginaAnterior">Anterior</button><span id="paginaActual"></span><button type="button" id="paginaSiguiente">Siguiente</button>
+          </div>
+        </section>
+        <section id="perfil" class="courier-view" hidden>
+          <h1>Mi perfil</h1>
+          <p id="perfilEstado" role="status"></p>
+          <button type="button" id="recargarPerfil" hidden>Reintentar consulta</button>
+          <div id="perfilTarjetas" hidden>
+            <div class="ad-card courier-profile" aria-labelledby="perfilTitulo">
+              <h2 id="perfilTitulo"><i class="fa-solid fa-user" aria-hidden="true"></i> Información personal</h2>
+              <form id="perfilDatos" class="courier-profile-form">
+                <label>Nombres<input name="nombre" autocomplete="given-name" maxlength="100" required /></label>
+                <label>Apellidos<input name="apellido" autocomplete="family-name" maxlength="100" required /></label>
+                <label>Teléfono de contacto<input name="telefono" type="tel" autocomplete="tel" maxlength="20" /></label>
+                <label>Correo actual<input name="correo" type="email" readonly /></label>
+                <label>Rol<input value="Domiciliario" readonly /></label>
+                <label>Estado de la cuenta<input name="estado" readonly /></label>
+                <div class="courier-actions courier-profile-wide">
+                  <button type="button" data-cancelar-perfil>Cancelar</button>
+                  <button type="submit" class="ad-primary">Guardar cambios</button>
+                </div>
+                <p class="courier-profile-wide" role="status"></p>
+              </form>
+              <details>
+                <summary>Cambiar correo electrónico</summary>
+                <form id="perfilCorreoSolicitud" class="courier-profile-form">
+                  <label>Nuevo correo<input name="correo" type="email" autocomplete="email" maxlength="150" required /></label>
+                  <label data-password-local>Contraseña actual<input name="actual" type="password" autocomplete="current-password" /></label>
+                  <div class="courier-actions courier-profile-wide"><button type="submit">Enviar código</button></div>
+                </form>
+                <form id="perfilCorreoConfirmacion" class="courier-profile-form">
+                  <label>Código de verificación<input name="codigo" autocomplete="off" maxlength="1500" required /></label>
+                  <div class="courier-actions"><button type="submit">Verificar y guardar correo</button></div>
+                </form>
+                <p role="status" id="perfilCorreoEstado"></p>
+              </details>
+            </div>
+            <div class="ad-card courier-profile" aria-labelledby="seguridadTitulo">
+              <h2 id="seguridadTitulo"><i class="fa-solid fa-lock" aria-hidden="true"></i> Seguridad de la cuenta</h2>
+              <p id="perfilSinPassword" hidden>Tu cuenta no tiene contraseña local. Usa tu método de acceso habitual.</p>
+              <form id="perfilPassword" class="courier-profile-form">
+                <p id="perfilPasswordReglas" class="courier-profile-wide">Usa al menos 12 caracteres y un máximo de 72 bytes. Elige una contraseña distinta de la actual.</p>
+                {[
+                  ["actual", "Contraseña actual", "current-password"],
+                  ["nueva", "Nueva contraseña", "new-password"],
+                  ["confirmacion", "Confirmar nueva contraseña", "new-password"]
+                ].map(([name, label, autocomplete]) => (
+                  <div class="courier-password-field">
+                    <label>{label}<input id={`courier-password-${name}`} name={name} type="password" autocomplete={autocomplete} maxlength="72" required aria-describedby="perfilPasswordReglas" /></label>
+                    <button type="button" data-password-toggle aria-controls={`courier-password-${name}`} aria-label={`Mostrar ${label.toLowerCase()}`}>Mostrar</button>
+                  </div>
+                ))}
+                <p class="courier-profile-wide" id="perfilPasswordIndicador" role="status"></p>
+                <div class="courier-actions courier-profile-wide">
+                  <button type="reset">Cancelar</button>
+                  <button type="submit" class="ad-primary">Cambiar contraseña</button>
+                </div>
+                <p class="courier-profile-wide" role="status" id="perfilPasswordEstado"></p>
+              </form>
+            </div>
+          </div>
+          <button type="button" id="perfilReingresar" hidden>Volver a iniciar sesión</button>
+        </section>
+        <section id="ayuda" class="courier-view" hidden>
+          <h1>Centro de ayuda</h1>
+          <div class="ad-card">
+            <h2>Permisos de cámara</h2><p>Habilita la cámara para SaludClick en los ajustes de tu navegador y vuelve a abrir la entrega.</p>
+            <h2>Confirmación pendiente</h2><p>Si el pedido requiere confirmación del paciente, espera a que se registre y actualiza la lista.</p>
+            <h2>Problemas con una visita</h2><p>Si la autorización venció o la dirección requiere corrección, contacta a la farmacia que te asignó el pedido.</p>
+            <a href="/pages/chat.html">Consultar ayuda de SaludClick</a>
+          </div>
+          <div class="ad-card">
+            <h2><i class="fa-solid fa-camera" aria-hidden="true"></i> Probar cámara</h2>
+            <p>Verifica el permiso y toma una foto temporal que solo se muestra en este dispositivo.</p>
+            <button type="button" id="probarCamara">Probar cámara</button>
+          </div>
+          <details class="ad-card courier-independent">
+            <summary>Enviar evidencia sin pedido</summary>
+            <p>Úsalo para documentación independiente destinada a tu farmacia e IPS vinculadas.</p>
+            <form id="evidenciaIndependiente">
+              <label>Archivo PDF, JPG o PNG (máximo 5 MB)<input type="file" name="evidencia" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required /></label>
+              <div class="courier-actions"><button type="button" id="previsualizarIndependiente" disabled>Ver archivo</button><button type="submit" disabled>Enviar sin pedido</button></div>
+              <p role="status"></p>
+            </form>
+          </details>
+        </section>
+      </div>
+      <dialog id="capturaEntrega" class="courier-dialog" aria-labelledby="capturaTitulo">
+        <h2 id="capturaTitulo">Fotografía de entrega</h2>
+        <p id="capturaIndicacion">Fotografía solo el paquete. Evita rostros, documentos, fórmulas y etiquetas con datos personales.</p>
+        <video playsinline autoplay muted hidden aria-label="Vista de la cámara"></video>
+        <img alt="Vista previa de la fotografía" hidden />
+        <p role="status" id="capturaEstado"></p>
+        <form id="enviarCaptura">
+          <label>Cédula del paciente<input name="cedula" maxlength="30" autocomplete="off" required /></label>
+          <div class="courier-actions">
+            <button type="button" id="cancelarCaptura">Cancelar</button>
+            <button type="button" id="abrirCamara">Abrir cámara</button>
+            <button type="button" id="tomarFoto" hidden>Tomar fotografía</button>
+            <button type="button" id="repetirFoto" hidden>Repetir captura</button>
+            <button type="submit" class="ad-primary" disabled>Guardar y enviar evidencia</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="verComprobante" class="courier-dialog" aria-labelledby="comprobanteTitulo">
+        <h2 id="comprobanteTitulo">Evidencia de entrega</h2>
+        <form method="dialog"><button>Cerrar</button></form>
+        <p role="status"></p>
+        <div></div>
+      </dialog>
+    </main>
   </div>
   <script is:inline type="module" src="/js/panel-menu.js"></script>
   <script is:inline type="module" src="/js/domiciliario.js"></script>

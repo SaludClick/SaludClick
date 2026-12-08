@@ -1,4 +1,6 @@
 const { createHash, randomUUID } = require("node:crypto");
+const jwt = require("jsonwebtoken");
+const { createCourierProfile } = require("./domiciliario-perfil.service");
 const { fail, id, text } = require("../validators/administrative.validator");
 const { moverStock, verificarSinMovimientosHistoricos } = require("../repositories/dispensacion-stock.repository");
 const autorizacionesAfiliado = require("../repositories/ips-autorizaciones-afiliado.repository");
@@ -10,6 +12,8 @@ const fallosVisita = new Set(["AUSENCIA", "RECHAZO", "DIRECCION_INCORRECTA", "DE
 const terminales = new Set(["ENTREGADA", "CANCELADA", "RECHAZADA"]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const version = "BORRADOR-0.1";
+const captureAudience = "saludclick:delivery-capture";
+const confirmacionesVisita = "(SELECT count(*) FROM dispensacion_constancias c WHERE c.visita_id=d.visita_activa)=2";
 const stageColumns="solicitud_id,ips_id,farmacia_id,vence_at,estado,autorizadas,saldo,plan,etapa_indice,saldo_etapa,preparadas,domiciliario_id,visita_activa,visita_iniciada,autorizacion_actor_id";
 const joinedStageColumns=stageColumns.split(",").map(column=>"d."+column).join(",");
 const textos = {
@@ -124,7 +128,7 @@ function normalizar(accion, input) {
             campos(input, ["visita_id"]);
             return { visita_id: claveVisita(input.visita_id) };
         case "RESULTADO_VISITA":
-            campos(input, ["resultado", "visita_id", "comprobante", "cedula"]);
+            campos(input, ["resultado", "visita_id", "comprobante", "cedula", "captura"]);
             if (input.resultado !== "ENTREGADA" && !fallosVisita.has(input.resultado)) fail("Resultado de visita inválido.");
             if(input.comprobante!==undefined){
                 if(input.resultado!=="ENTREGADA")fail("El comprobante corresponde a una entrega realizada.");
@@ -146,7 +150,7 @@ function claveVisita(value) {
     return value.toLowerCase();
 }
 
-function createDispensacion(pool) {
+function createDispensacion(pool, { sendMail } = {}) {
     async function tx(run) {
         const db = await pool.connect();
         try {
@@ -728,9 +732,11 @@ function createDispensacion(pool) {
             }else fail("Operación no autorizada.",403);
             if(archivoId){
                 params.push(claveVisita(archivoId));
-                const file=await one(db,`SELECT a.nombre,a.contenido,e.resultado->>'comprobante_id' IS NULL AS historico ${comprobantesFrom}
+                const file=await one(db,`SELECT a.nombre,a.contenido,a.sha256,e.resultado->>'comprobante_id' IS NULL AS historico ${comprobantesFrom}
                     WHERE s.id=$1 AND ${scope} AND a.id=$${params.length}`,params);
                 if(!file)fail("Comprobante no disponible.",404);
+                if(role===5 && createHash("sha256").update(file.contenido).digest("hex")!==file.sha256)
+                    fail("No se pudo verificar la integridad del comprobante.",409);
                 if(file.historico&&!await require("../validators/vitalix-identidad.validator").validateContent(file.contenido))
                     fail("El comprobante histórico no es un PDF válido.",409);
                 return { ...file, tipo_mime: file.historico ? "application/pdf" : tipoComprobante(file.nombre) };
@@ -871,7 +877,10 @@ function createDispensacion(pool) {
                 const titular = cedula && cedula.length <= 30 && await one(db,
                     "SELECT 1 FROM usuarios WHERE id=$1 AND btrim(cedula)=$2", [solicitud.usuario_id, cedula]);
                 if (!titular) fail("La cédula no corresponde a este pedido", 409);
-                if (!data.comprobante) fail("Adjunta un PDF, JPG, JPEG o PNG de hasta 5 MB.", 409);
+                if (!previous) {
+                    if (!data.comprobante || !/\.jpe?g$/i.test(data.comprobante.nombre)) fail("Se requiere una fotografía JPEG de la entrega.", 409);
+                    verificarCaptura(actor, pedidoId, data.visita_id, input.captura);
+                }
             }
             if (previous) {
                 if (!previous.coincide) fail("La clave ya se usó con otra operación.", 409);
@@ -1142,32 +1151,78 @@ function createDispensacion(pool) {
         }
     }
 
-    async function misVisitas(actor, resumen = false) {
+    function verificarCaptura(actor, pedidoId, visitaId, token) {
+        try {
+            const claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ["HS256"], audience: captureAudience });
+            if (claims.sub === String(actor.id) && claims.sv === actor.sv &&
+                claims.pedido === pedidoId && claims.visita === visitaId) return;
+        } catch {
+            // La sesión de autenticación y el permiso de captura se verifican por separado.
+        }
+        fail("La sesión de cámara es inválida o venció. Abre la cámara nuevamente.", 409);
+    }
+
+    async function iniciarCaptura(actor, pedidoId, input) {
+        campos(input, ["visita_id"]);
+        const visitaId = claveVisita(input.visita_id);
+        return tx(async db => {
+            if (await actorVigente(db, actor) !== 5) fail("Operación no autorizada.", 403);
+            const member = await miembroFarmacia(db, actor.id);
+            if (member?.perfil !== "DOMICILIARIO") fail("Membresía no vigente.", 403);
+            const visita = await one(db, `SELECT d.visita_iniciada, d.estado, d.vence_at > clock_timestamp() AS vigente,
+                (s.solo_formula OR ${confirmacionesVisita}) AS confirmada
+                FROM dispensaciones_etapas d JOIN solicitudes s ON s.id=d.solicitud_id
+                WHERE d.solicitud_id=$1 AND d.visita_activa=$2 AND d.domiciliario_id=$3 AND d.farmacia_id=$4`,
+            [pedidoId, visitaId, actor.id, member.farmacia_id]);
+            if (!visita) fail("Visita no disponible.", 404);
+            if (!visita.visita_iniciada || visita.estado !== "EN_REPARTO" || !visita.vigente || !visita.confirmada) {
+                fail("La visita no cumple las condiciones para finalizar.", 409);
+            }
+            return { captura: jwt.sign({ pedido: pedidoId, visita: visitaId, sv: actor.sv }, process.env.JWT_SECRET,
+                { algorithm: "HS256", audience: captureAudience, subject: String(actor.id), expiresIn: "5m" }) };
+        });
+    }
+
+    async function misVisitas(actor, resumen = false, filtros = {}) {
+        const pagina = filtros.pagina === undefined ? 1 : id(filtros.pagina);
+        const buscar = filtros.buscar === undefined ? "" : text(filtros.buscar, "Búsqueda", 100, false);
+        const estado = filtros.estado ?? "";
+        if (pagina > 100000 || !["", "PARCIAL", "ENTREGADA"].includes(estado)) fail("Filtros inválidos.");
         return tx(async db => {
             if (await actorVigente(db, actor) !== 5) fail("Operación no autorizada.", 403);
             const member = await miembroFarmacia(db, actor.id);
             if (member?.perfil !== "DOMICILIARIO") fail("Membresía no vigente.", 403);
             const { rows } = await db.query(`SELECT d.solicitud_id, d.visita_activa AS visita_id,
                 d.visita_iniciada AS iniciada, d.vence_at, s.direccion, s.solo_formula,
+                concat_ws(' ', u.nombre, u.apellido) AS destinatario,
+                (d.visita_iniciada AND d.vence_at > clock_timestamp() AND
+                    (s.solo_formula OR ${confirmacionesVisita})) AS puede_finalizar,
                 (SELECT count(*)::int FROM dispensacion_adjuntos a
                  WHERE a.solicitud_id=d.solicitud_id AND a.visita_id=d.visita_activa) AS adjuntos
-                FROM dispensaciones_etapas d JOIN solicitudes s ON s.id=d.solicitud_id
+                FROM dispensaciones_etapas d JOIN solicitudes s ON s.id=d.solicitud_id JOIN usuarios u ON u.id=s.usuario_id
                 WHERE d.domiciliario_id=$1 AND d.farmacia_id=$2 AND d.estado='EN_REPARTO'
-                ORDER BY d.solicitud_id LIMIT 100`, [actor.id, member.farmacia_id]);
+                ORDER BY d.solicitud_id${resumen ? "" : " LIMIT 100"}`, [actor.id, member.farmacia_id]);
             if (!resumen) return rows;
             const activas = await one(db, `SELECT count(*) FILTER (WHERE NOT visita_iniciada)::int asignadas,
                     count(*) FILTER (WHERE visita_iniciada)::int en_camino
                     FROM dispensaciones_etapas WHERE domiciliario_id=$1 AND farmacia_id=$2 AND estado='EN_REPARTO'`,
                     [actor.id, member.farmacia_id]);
+            const scope = "a.domiciliario_id=$1 AND a.farmacia_id=$2";
+            const from = `FROM dispensacion_eventos e JOIN dispensacion_adjuntos a ON ${pruebaDeEntrega}
+                JOIN solicitudes s ON s.id=e.solicitud_id JOIN usuarios u ON u.id=s.usuario_id WHERE ${scope}`;
+            const destinatario = "concat_ws(' ', u.nombre, u.apellido)";
+            const filtro = `AND ($3='' OR strpos(lower(${destinatario}), lower($3))>0 OR strpos(e.solicitud_id::text,$3)>0)
+                AND ($4='' OR e.resultado->>'estado'=$4)`;
+            const params = [actor.id, member.farmacia_id];
+            const total = await one(db, `SELECT count(*)::int AS cantidad ${from}`, params);
+            const coincidencias = await one(db, `SELECT count(*)::int AS cantidad ${from} ${filtro}`, [...params, buscar, estado]);
             const completadas = await db.query(`SELECT e.solicitud_id,e.fecha,e.resultado->>'estado' AS estado,
-                    count(*) OVER ()::int AS total
-                    FROM dispensacion_eventos e JOIN dispensacion_adjuntos a ON ${pruebaDeEntrega}
-                    WHERE a.domiciliario_id=$1 AND a.farmacia_id=$2
-                    ORDER BY e.fecha DESC,e.solicitud_id DESC,e.clave DESC LIMIT 10`,
-                    [actor.id, member.farmacia_id]);
+                    a.id AS comprobante_id,${destinatario} AS destinatario ${from} ${filtro}
+                    ORDER BY e.fecha DESC,e.solicitud_id DESC,e.clave DESC LIMIT 10 OFFSET $5`,
+                    [...params, buscar, estado, (pagina - 1) * 10]);
             return { visitas: rows, completadas: completadas.rows, resumen: {
-                ...activas, completadas: completadas.rows[0]?.total ?? 0
-            }};
+                ...activas, completadas: total.cantidad
+            }, paginas: Math.ceil(coincidencias.cantidad / 10) };
         });
     }
 
@@ -1276,7 +1331,8 @@ function createDispensacion(pool) {
         });
     }
 
-    return { configurarIps, habilitarFarmacia, domiciliariosFarmacia, habilitarIps, procesar, emitirAutorizacion, autorizacionesPendientes, consultar, misVisitas, documentos, adjuntarVisita, adjuntosPaciente, autorizacionesIps, autorizacionPdf, comprobantesIps, comprobantesPedido, historialEntregas, documentoHistorial, enviarEvidenciaSinPedido, evidenciasSinPedido, descargarEvidenciaSinPedido };
+    const perfilDomiciliario = createCourierProfile({ tx, one, miembroFarmacia, campos, sendMail });
+    return { configurarIps, habilitarFarmacia, domiciliariosFarmacia, habilitarIps, procesar, emitirAutorizacion, autorizacionesPendientes, consultar, misVisitas, iniciarCaptura, documentos, adjuntarVisita, adjuntosPaciente, autorizacionesIps, autorizacionPdf, comprobantesIps, comprobantesPedido, historialEntregas, documentoHistorial, enviarEvidenciaSinPedido, evidenciasSinPedido, descargarEvidenciaSinPedido, perfilDomiciliario };
 }
 
 module.exports = { createDispensacion };

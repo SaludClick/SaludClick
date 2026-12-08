@@ -4,6 +4,7 @@ const { randomUUID, createHash } = require("node:crypto");
 const { readFileSync } = require("node:fs");
 const { resolve } = require("node:path");
 const { once } = require("node:events");
+const { fork } = require("node:child_process");
 const { PGlite } = require("@electric-sql/pglite");
 const { Pool } = require("pg");
 const express = require("express");
@@ -13,6 +14,7 @@ const { createDispensacion } = require("../src/services/dispensacion.service");
 const { createRouter } = require("../src/routes/dispensacion.routes");
 
 test("la matriz aprobada controla convenios, etapas, visita y constancias", async () => {
+    process.env.JWT_SECRET = "dispensacion-isolated-test";
     const port = process.env.DISPENSACION_TEST_PORT;
     assert.ok(!port || (/^[1-9]\d{3,4}$/.test(port) && Number(port) <= 65535));
     const native = port && new Pool({
@@ -135,7 +137,32 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
         assert.deepEqual(signed, { solicitud_id: 10, estado: "EN_REPARTO", visita_id });
         await step(8, 10, "FIRMAR", signature, signatureKey);
         const deliveryKey = randomUUID();
-        const delivery = { visita_id, resultado: "ENTREGADA", cedula: "10000001", comprobante: { nombre: adjunto.nombre, contenido: adjunto.contenido } };
+        const photo = await require("sharp")({ create: { width: 2, height: 2, channels: 3, background: "green" } }).jpeg().toBuffer();
+        const { captura } = await operations.iniciarCaptura(courier, 10, { visita_id });
+        await grant(3, 9, "DOMICILIARIO");
+        await assert.rejects(operations.iniciarCaptura(await actor(9), 10, { visita_id }), { status: 404 });
+        await assert.rejects(operations.iniciarCaptura(patient, 10, { visita_id }), { status: 403 });
+        const delivery = { visita_id, resultado: "ENTREGADA", cedula: "10000001", captura,
+            comprobante: { nombre: "foto.jpg", contenido: photo.toString("base64") } };
+        await assert.rejects(step(5, 10, "RESULTADO_VISITA", { ...delivery, captura: undefined }), { status: 409 });
+        await assert.rejects(step(5, 10, "RESULTADO_VISITA", { ...delivery, captura: captura + "x" }), { status: 409 });
+        const expired = jwt.sign({ ...jwt.decode(captura), exp: Math.floor(Date.now() / 1000) - 1 }, process.env.JWT_SECRET);
+        await assert.rejects(step(5, 10, "RESULTADO_VISITA", { ...delivery, captura: expired }), { status: 409 });
+        await assert.rejects(step(5, 10, "RESULTADO_VISITA", { ...delivery,
+            comprobante: { nombre: "foto.jpg", contenido: adjunto.contenido } }), { status: 400 });
+        await assert.rejects(step(5, 10, "RESULTADO_VISITA", { ...delivery,
+            comprobante: { nombre: adjunto.nombre, contenido: adjunto.contenido } }), { status: 409 });
+        await db.exec(`
+            CREATE FUNCTION fallar_foto_prueba() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'fallo ficticio al confirmar fotografía'; END
+            $$;
+            CREATE TRIGGER fallar_foto_prueba BEFORE INSERT ON dispensacion_eventos
+            FOR EACH ROW WHEN (NEW.accion='RESULTADO_VISITA') EXECUTE FUNCTION fallar_foto_prueba();
+        `);
+        await assert.rejects(step(5, 10, "RESULTADO_VISITA", delivery, deliveryKey), /fallo ficticio/);
+        assert.equal((await db.query("SELECT count(*)::int AS total FROM dispensacion_adjuntos WHERE visita_id=$1", [visita_id])).rows[0].total, 0);
+        assert.equal((await operations.misVisitas(courier))[0].puede_finalizar, true);
+        await db.exec("DROP TRIGGER fallar_foto_prueba ON dispensacion_eventos");
         if (native) {
             const attempts = await Promise.allSettled([
                 step(5, 10, "RESULTADO_VISITA", delivery, deliveryKey),
@@ -156,14 +183,29 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
         assert.ok(Number.isFinite(Date.parse(received.fecha)));
         const pharmacyFiles = await operations.comprobantesPedido(await actor(3), 10);
         assert.equal(pharmacyFiles.length, 1);
-        assert.deepEqual(Buffer.from((await operations.comprobantesPedido(await actor(3), 10, pharmacyFiles[0].id)).contenido), pdf);
+        assert.deepEqual(Buffer.from((await operations.comprobantesPedido(await actor(3), 10, pharmacyFiles[0].id)).contenido), photo);
         const ipsHistory = await operations.historialEntregas(await actor(6), {});
         assert.ok(ipsHistory.entregas.some(item => item.solicitud_id === 10 && item.comprobante));
         const ipsFiles = await operations.comprobantesPedido(await actor(6), 10);
         assert.equal(ipsFiles.length, 1);
-        assert.deepEqual(Buffer.from((await operations.comprobantesPedido(await actor(6), 10, ipsFiles[0].id)).contenido), pdf);
+        assert.deepEqual(Buffer.from((await operations.comprobantesPedido(await actor(6), 10, ipsFiles[0].id)).contenido), photo);
+        const summary = await operations.misVisitas(courier, true, { buscar: "Ficticio", estado: "PARCIAL" });
+        assert.equal(summary.completadas[0].comprobante_id, pharmacyFiles[0].id);
+        assert.equal(summary.paginas, 1);
+        assert.deepEqual((await operations.misVisitas(courier, true, { estado: "ENTREGADA" })).completadas, []);
+        await assert.rejects(operations.comprobantesPedido(await actor(9), 10, pharmacyFiles[0].id), { status: 404 });
+        await assert.rejects(operations.iniciarCaptura(courier, 10, { visita_id }), { status: 404 });
+        await assert.rejects(operations.adjuntarVisita(courier, 10, { ...adjunto, visita_id }), { status: 404 });
+        await grant(3, 9, "DOMICILIARIO", false);
         const actualKey = (await db.query("SELECT clave FROM dispensacion_eventos WHERE solicitud_id=10 AND accion='RESULTADO_VISITA' ORDER BY fecha DESC LIMIT 1")).rows[0].clave;
         await step(5, 10, "RESULTADO_VISITA", delivery, actualKey);
+        await step(5, 10, "RESULTADO_VISITA", { ...delivery, captura: expired }, actualKey);
+        const writes = await db.query(`SELECT
+            (SELECT count(*)::int FROM dispensacion_adjuntos WHERE visita_id=$1) AS fotos,
+            (SELECT count(*)::int FROM dispensacion_eventos WHERE solicitud_id=10
+                AND accion='RESULTADO_VISITA' AND entrada->>'resultado'='ENTREGADA') AS cierres,
+            (SELECT count(*)::int FROM farmacia_stock_eventos WHERE solicitud_id=10) AS movimientos_legados`, [visita_id]);
+        assert.deepEqual(writes.rows[0], { fotos: 1, cierres: 1, movimientos_legados: 0 });
         assert.deepEqual(await stock(), { stock: 5 });
         await assert.rejects(step(5, 10, "RESULTADO_VISITA", { visita_id, resultado: "DEVOLUCION" }, deliveryKey), { status: 409 });
         const saved = (await db.query("SELECT estado,saldo,etapa_indice,saldo_etapa FROM dispensaciones_etapas WHERE solicitud_id=10")).rows[0];
@@ -180,6 +222,7 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
         await step(2, 10, "FIRMAR", { ...signature, visita_id });
         await operations.adjuntarVisita(await actor(5), 10, { ...adjunto, visita_id });
         const reconciliacion = { visita_id, referencia: "verificación ficticia de recepción" };
+        await assert.rejects(step(5, 10, "CONCILIAR_VISITA", reconciliacion), { status: 403 });
         await assert.rejects(step(7, 10, "CONCILIAR_VISITA", reconciliacion), { status: 403 });
         await assert.rejects(step(3, 10, "CONCILIAR_VISITA", reconciliacion), { status: 409 });
         await assert.rejects(step(5, 10, "RESULTADO_VISITA", { visita_id, resultado: "DEVOLUCION" }), { status: 409 });
@@ -201,6 +244,7 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
         await db.exec("DROP TRIGGER fallar_cierre_prueba ON dispensacion_eventos");
         const result = await step(3, 10, "CONCILIAR_VISITA", reconciliacion, reconciliationKey);
         assert.equal(result.estado, "ENTREGADA");
+        assert.deepEqual(Buffer.from((await operations.comprobantesPedido(await actor(3), 10, result.comprobante_id)).contenido), pdf);
         assert.deepEqual(result.saldo, { 23: 0 });
         assert.deepEqual(await step(3, 10, "CONCILIAR_VISITA", reconciliacion, reconciliationKey),
             JSON.parse(JSON.stringify(result)));
@@ -216,7 +260,7 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
         await db.query(`INSERT INTO farmacia_stock_eventos (farmacia_id,medicamento_id,solicitud_id,actor_id,tipo,cantidad,clave,huella,referencia)
             VALUES (3,23,11,3,'ENTREGA',1,$1,$2,'Movimiento histórico ficticio')`, [randomUUID(), "0".repeat(64)]);
         await assert.rejects(step(6, 11, "AUTORIZAR", { cantidades: { 23: 1 }, vence_at: future }), /movimientos históricos/);
-        await grant(7, 5, "DOMICILIARIO");
+        await grant(3, 5, "DOMICILIARIO");
         assert.equal((await operations.misVisitas(await actor(5))).length, 0);
 
         const app = express();
@@ -240,9 +284,54 @@ test("la matriz aprobada controla convenios, etapas, visita y constancias", asyn
             assert.equal((await fetch(`${base}/dispensacion/mis-visitas`)).status, 401);
             assert.deepEqual(await (await fetch(`${base}/dispensacion/mis-visitas`, { headers })).json(), { ok: true, datos: [] });
             assert.equal((await fetch(`${base}/dispensacion/solicitudes/10`, { headers })).status, 404);
+            const proof = `${base}/dispensacion/solicitudes/10/adjuntos/${pharmacyFiles[0].id}`;
+            for (const userId of [1, 2, 3, 5, 6, 7]) {
+                const access = { Authorization: "Bearer " + jwt.sign(await actor(userId), process.env.JWT_SECRET, { expiresIn: "5m" }) };
+                const response = await fetch(proof + "?tipo=comprobante", { headers: access });
+                assert.equal(response.status, { 1: 403, 2: 403, 3: 200, 5: 200, 6: 200, 7: 404 }[userId]);
+                assert.equal(response.headers.get("cache-control"), "no-store");
+                if (response.ok) {
+                    assert.equal(response.headers.get("content-type"), "image/jpeg");
+                    assert.deepEqual(Buffer.from(await response.arrayBuffer()), photo);
+                } else await response.body.cancel();
+            }
+            const patientToken = jwt.sign(await actor(2), process.env.JWT_SECRET, { expiresIn: "5m" });
+            assert.equal((await fetch(proof, { headers: { Authorization: "Bearer " + patientToken } })).status, 404);
+            for (const method of ["PUT", "PATCH", "DELETE"]) {
+                assert.equal((await fetch(proof + "?tipo=comprobante", { method, headers })).status, 404);
+            }
         } finally {
-            await new Promise(resolve => server.close(resolve));
+            await new Promise(resolve => {
+                server.close(resolve);
+                server.closeAllConnections();
+            });
         }
+
+        if (!native) return;
+        const restartToken = jwt.sign(await actor(5), process.env.JWT_SECRET, { expiresIn: "5m" });
+        const restarted = [];
+        for (let boot = 0; boot < 2; boot++) {
+            const child = fork(resolve(__dirname, "support/dispensacion-restart.cjs"), [port]);
+            const exited = once(child, "exit");
+            try {
+                const [address] = await Promise.race([
+                    once(child, "message", { signal: AbortSignal.timeout(15000) }),
+                    exited.then(([code]) => { throw new Error("El backend aislado terminó al iniciar: " + code); })
+                ]);
+                const url = `http://127.0.0.1:${address.port}/solicitudes/10/adjuntos/${pharmacyFiles[0].id}?tipo=comprobante`;
+                const response = await fetch(url, {
+                    headers: { Authorization: "Bearer " + restartToken }, signal: AbortSignal.timeout(5000)
+                });
+                assert.equal(response.status, 200);
+                assert.deepEqual(Buffer.from(await response.arrayBuffer()), photo);
+                restarted.push(address.pid);
+            } finally {
+                if (child.connected) child.send("stop");
+                const [code] = await exited;
+                assert.equal(code, 0);
+            }
+        }
+        assert.notEqual(restarted[0], restarted[1]);
     } finally {
         await db.close();
     }

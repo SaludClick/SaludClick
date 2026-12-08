@@ -1,139 +1,141 @@
-.courier-page { padding-top: 0; font-family: "Segoe UI", system-ui, sans-serif; }
+.courier-page {
+    padding-top: 0;
+    font-family: system-ui, sans-serif;
+}
+
 .courier-page .ad-main {
     width: 100%;
-    max-width: none;
-    margin-inline: auto;
-    padding: clamp(.8rem, 1.5vw, 1.5rem) clamp(.8rem, 1.75vw, 2rem) 2rem;
+    max-width: 86rem;
+    min-width: 0;
+    padding: clamp(.75rem, 2.4vw, 2rem);
 }
 
+.courier-page .ad-topbar { gap: .5rem; }
+.courier-page .ad-topbar .ad-actions { flex-wrap: nowrap; }
+.courier-page .ad-topbar .panel-menu-heading { min-width: 0; }
+.courier-page .ad-topbar strong { font-size: clamp(.85rem, 2vw, 1.1rem); }
 .courier-page .ad-heading {
-    padding: clamp(.85rem, 1.6vw, 1.35rem);
+    display: block;
+    padding: clamp(1rem, 3vw, 2rem);
+    margin-block: .85rem 1rem;
     border: 1px solid var(--ad-line);
-    border-radius: 1.25rem;
+    border-radius: 1rem;
     background: var(--ad-card);
+    border-inline-start: .25rem solid var(--ad-green);
 }
 
-.courier-page .ad-heading p,
-.courier-page .visitas-lista p {
-    margin: .5rem 0;
-    color: var(--ad-muted);
-}
-
+.courier-page .courier-view > h1 { margin: 0 0 1rem; font-size: clamp(1.45rem, 4vw, 2rem); }
+.courier-page .courier-metrics,
 .courier-page .visitas-lista {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-    align-items: start;
-    gap: 1rem;
-}
-
-.courier-page .visitas-lista h2 { margin: 0; }
-
-.courier-page .courier-status {
-    display: inline-block;
-    padding: .25rem .65rem;
-    border: 1px solid currentColor;
-    border-radius: 1rem;
-    color: var(--ad-green);
-    font-size: .875rem;
-    font-weight: 650;
-}
-
-.courier-page .visitas-lista form {
-    display: grid;
-    justify-items: start;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
     gap: .75rem;
-    padding-top: 1rem;
-    margin-top: 1rem;
-    border-top: 1px solid var(--ad-line);
+    align-items: start;
 }
 
-.courier-page .visitas-lista label {
+.courier-page .courier-metric {
     display: grid;
-    gap: .4rem;
-    width: 100%;
-    min-width: 0;
-}
-.courier-page .visitas-lista label[hidden] { display: none; }
-.courier-page .visitas-lista ul { margin-block: .75rem; padding-inline-start: 1.2rem; }
-
-.courier-page input[type="file"] {
-    max-width: 100%;
-}
-
-.courier-page input::file-selector-button {
-    padding: .5rem;
-    border: 1px solid var(--theme-control-border, var(--ad-line));
-    border-radius: .4rem;
-    background: var(--ad-card);
+    grid-template-columns: auto 1fr;
+    gap: .2rem .75rem;
+    align-items: center;
     color: var(--ad-ink);
+    text-decoration: none;
 }
+.courier-page :is(.courier-metric, .courier-card, .courier-empty) { margin: 0; }
 
-.courier-page [role="status"] {
-    overflow-wrap: anywhere;
-}
-
-.courier-page #visitas > section { margin-block-start: 1.2rem; }
-.courier-page #visitas > section > h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
-.courier-page .role-metrics .ad-stat {
-    min-width: 0;
-    margin: 0;
-    padding: .75rem;
-}
-.courier-page .role-metrics .ad-stat strong { font-variant-numeric: tabular-nums; }
-.courier-page .visitas-lista { gap: .65rem; }
-.courier-page .visitas-lista > article.ad-card {
+.courier-page .courier-metric i { color: var(--ad-green); }
+.courier-page .courier-metric strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+.courier-page .courier-metric span { grid-column: 2; }
+.courier-page .courier-card {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     justify-items: start;
-    gap: .35rem .6rem;
-    margin: 0;
-    padding: .8rem;
-    border-radius: .75rem;
-    box-shadow: 0 3px 12px #173b3106;
+    gap: .55rem;
 }
-.courier-page .visitas-lista > article :is(h2, h3) { margin: 0; font-size: 1rem; }
-.courier-page .visitas-lista > article .courier-status { grid-column: 2; grid-row: 1; }
-.courier-page .visitas-lista > article > :not(h2, h3, .courier-status) { grid-column: 1 / -1; }
-.courier-page .visitas-lista > article > :is(p, time) { margin: 0; overflow-wrap: anywhere; }
-.courier-page .visitas-lista > article > p:first-of-type { font-weight: 600; }
-.courier-page .visitas-lista > article form { width: 100%; gap: .55rem; padding-top: .65rem; margin-top: .3rem; }
-.courier-page .visitas-lista form :is(select, input:not([type="hidden"])) { width: 100%; min-width: 0; }
-.courier-page .visitas-lista form > section {
-    width: 100%;
-    padding: .55rem .65rem;
-    border: 1px solid var(--ad-line);
-    border-radius: .55rem;
-    overflow-wrap: anywhere;
+.courier-page .courier-card h2 { font-size: 1.05rem; margin: 0; }
+.courier-page .courier-card > :not(h2, .courier-status) { grid-column: 1 / -1; }
+.courier-page .courier-card p { margin: 0; overflow-wrap: anywhere; }
+.courier-page .courier-card time { color: var(--ad-muted); }
+.courier-page .courier-recipient { font-weight: 650; }
+.courier-page .courier-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.courier-page .courier-status {
+    padding: .22rem .55rem;
+    border: 1px solid currentColor;
+    border-radius: 1rem;
+    font-size: .8rem;
+    font-weight: 700;
+    color: var(--ad-green);
 }
-.courier-page .visitas-lista form > section p { margin-block: .25rem; }
-.courier-page .visitas-lista form > section div { display: flex; flex-wrap: wrap; gap: .35rem; }
-.courier-page #evidenciaAsignada {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+.courier-page .courier-status[data-status="travel"] { color: var(--theme-link, #1766a2); }
+.courier-page .courier-status[data-status="assigned"] { color: var(--ad-muted); }
+.courier-page .courier-status[data-status="expired"] { color: #aa3828; }
+html[data-theme="dark"] .courier-page .courier-status[data-status="travel"] { color: #91caff; }
+html[data-theme="dark"] .courier-page .courier-status[data-status="expired"] { color: #ffad9e; }
+.courier-page details { width: 100%; border-top: 1px solid var(--ad-line); padding-top: .5rem; }
+.courier-page summary { cursor: pointer; padding-block: .35rem; }
+.courier-page details form { margin-top: .5rem; }
+.courier-page .courier-independent { margin-top: .75rem; }
+.courier-page .courier-independent .courier-actions { margin-top: .5rem; }
+.courier-page .courier-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .6rem;
     align-items: end;
+    margin-bottom: .85rem;
+}
+.courier-page .courier-filters label { flex: 1 1 12rem; min-width: 0; }
+.courier-page label { display: grid; gap: .25rem; }
+.courier-page label :is(input, select) { width: 100%; min-width: 0; }
+.courier-page :is(button, .courier-link, input, select, summary) { min-height: 2.75rem; }
+.courier-page .courier-link { display: inline-flex; align-items: center; padding-inline: .35rem; color: var(--ad-green); }
+.courier-page #paginasHistorial { margin-top: .8rem; align-items: center; }
+.courier-page :is(#visitasEstado, .courier-dialog [role="status"]):empty { display: none; }
+.courier-page .courier-dialog {
+    width: min(34rem, calc(100% - 1rem));
+    max-height: calc(100% - 1rem);
+    padding: clamp(.8rem, 3vw, 1.35rem);
+    border: 1px solid var(--ad-line);
+    border-radius: 1rem;
+    background: var(--ad-card);
+    color: var(--ad-ink);
+    overflow: auto;
+}
+.courier-page .courier-dialog::backdrop { background: #0c231bb8; }
+.courier-page .courier-dialog h2 { font-size: 1.25rem; margin: 0; }
+.courier-page .courier-dialog :is(video, img) {
+    display: block;
     width: 100%;
+    max-height: 48vh;
+    object-fit: contain;
+    border-radius: .5rem;
+    margin-block: .6rem;
 }
-.courier-page #evidenciaAsignada > label:has([type="file"]),
-.courier-page #evidenciaAsignada > p { grid-column: 1 / -1; }
-.courier-page :is(.visitas-lista, .ad-heading) button {
-    min-height: 2.5rem;
-    padding: .4rem .65rem;
-    font-size: .85rem;
-    line-height: 1.25;
+.courier-page .courier-dialog .courier-actions { margin-top: .75rem; }
+.courier-page .courier-profile-form {
+    display: grid;
+    gap: .65rem;
+    align-items: end;
 }
+.courier-page .courier-profile h2 i { color: var(--ad-green); margin-inline-end: .35rem; }
+.courier-page .courier-profile details { margin-top: .75rem; }
+.courier-page .courier-profile-form p { margin: 0; }
+.courier-page .courier-profile-form [role="status"]:empty { display: none; }
+.courier-page .courier-password-field {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: .4rem;
+}
+.courier-page .courier-password-field button { padding-inline: .5rem; }
 
-@media (max-width: 600px) {
-    .courier-page .ad-heading {
-        flex-direction: column;
-        gap: .75rem;
-    }
-    .courier-page #evidenciaAsignada { grid-template-columns: minmax(0, 1fr); }
-    .courier-page :is(.visitas-lista, .ad-heading) button { min-height: 2.75rem; }
-    .courier-page .visitas-lista > article .courier-status { font-size: .75rem; padding-inline: .45rem; }
+@media (min-width: 768px) {
+    .courier-page .courier-profile-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .courier-page .courier-profile-wide { grid-column: 1 / -1; }
 }
+.courier-page :focus-visible { outline: 2px solid var(--ad-green); outline-offset: 3px; }
+.courier-page [hidden] { display: none !important; }
 
-@media (min-width: 1024px) {
-    .courier-page .ad-main {
-        padding-block: 0 1rem;
-    }
+@media (min-width: 640px) {
+    .courier-page .courier-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

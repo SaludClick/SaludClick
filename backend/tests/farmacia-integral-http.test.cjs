@@ -17,6 +17,7 @@ before(async()=>{
     await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261124010000_stock_dispensacion/migration.sql'),'utf8'));
     await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261201230000_dispensacion_evidencias_independientes/migration.sql'),'utf8'));
     await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261203120000_farmacia_inventario_cajas/migration.sql'),'utf8'));
+    await db.exec(fs.readFileSync(path.resolve(__dirname,'../prisma/migrations/20261205000000_autorizacion_ips_por_afiliado/migration.sql'),'utf8'));
     require.cache[require.resolve('../src/config/database')].exports=fixture.pool;
     const notificationRows=async()=> (await db.query('SELECT * FROM notificaciones_farmacia')).rows;
     const medRows=async()=> (await db.query('SELECT m.*,json_build_object(\'nombre\',c.nombre) AS categoria FROM medicamentos m JOIN categorias c ON c.id=m.categoria_id')).rows;
@@ -931,30 +932,32 @@ test('E2E Farmacia: acepta autorización sin medicamentos, asigna entrega real y
         assert.equal((await db.query('SELECT count(*)::int AS n FROM detalle_solicitud WHERE solicitud_id=$1',[solicitudId])).rows[0].n,1);
 
         await until(()=>evaluate("!!document.querySelector('#farmaciaSolicitudDetalleContent [data-formula-editor] select option[value=\"8\"]')"));
-        await evaluate("(()=>{const f=document.querySelector('#farmaciaSolicitudDetalleContent [data-formula-editor]');const q=f.querySelector('input[type=number]');q.value='2';q.dispatchEvent(new Event('input',{bubbles:true}));const s=f.querySelector('select');s.value='8';s.dispatchEvent(new Event('change',{bubbles:true}));[...f.querySelectorAll('button')].find(b=>b.textContent==='Enviar pedido').click()})()");
+        await evaluate("(()=>{const f=document.querySelector('#farmaciaSolicitudDetalleContent [data-formula-editor]');const q=f.querySelector('input[type=number]');q.value='2';q.dispatchEvent(new Event('input',{bubbles:true}));const s=f.querySelector('select:has(option[value=\"8\"])');s.value='8';s.dispatchEvent(new Event('change',{bubbles:true}));[...f.querySelectorAll('button')].find(b=>b.textContent==='Enviar pedido').click()})()");
         await until(async()=> (await db.query('SELECT estado,domiciliario_id FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0]?.estado==='EN_REPARTO');
         assert.equal((await db.query('SELECT domiciliario_id FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0].domiciliario_id,8);
 
-        await open('/pages/domiciliario.html');
+        await open('/pages/domiciliario.html#asignadas');
         await until(()=>evaluate("!!document.querySelector('#visitasAsignadas button')"));
-        assert.doesNotMatch(await evaluate("document.querySelector('#visitasAsignadas').textContent"),/Ana Uno|Acetaminofén/);
+        assert.doesNotMatch(await evaluate("document.querySelector('#visitasAsignadas').textContent"),/Acetaminofén/);
         assert.match(await evaluate("document.querySelector('#visitasAsignadas').textContent"),/Dirección ficticia 123/);
-        await click('Aceptar pedido e iniciar entrega');
-        await until(()=>evaluate("document.querySelector('#evidenciaAsignada select')?.options.length===2"));
-        const encodedPdf=pdf.toString('base64');
-        await evaluate(`(()=>{const f=document.querySelector('#evidenciaAsignada');f.elements.entrega.value=f.elements.entrega.options[1].value;f.elements.entrega.dispatchEvent(new Event('change',{bubbles:true}));f.elements.cedula.value='100';f.elements.cedula.dispatchEvent(new Event('input',{bubbles:true}));const r=document.querySelector('#visitasEnCamino select[data-visita]');r.value='ENTREGADA';r.dispatchEvent(new Event('change',{bubbles:true}));const d=new DataTransfer();d.items.add(new File([Uint8Array.from(atob(${JSON.stringify(encodedPdf)}),c=>c.charCodeAt(0))],'evidencia-e2e.pdf',{type:'application/pdf'}));f.elements.evidencia.files=d.files;f.elements.evidencia.dispatchEvent(new Event('change',{bubbles:true}));})()`);
-        assert.equal(await evaluate("document.querySelector('#evidenciaAsignada button[type=submit]').disabled"),false);
-        await evaluate("document.querySelector('#evidenciaAsignada').requestSubmit()");
+        await click('Iniciar entrega');
+        await until(()=>evaluate("!!document.querySelector('#visitasEnCamino .ad-primary')"));
+        await evaluate(require('./support/courier-camera.cjs').cameraScript);
+        await click('Finalizar entrega');
+        await until(()=>evaluate("!document.querySelector('#tomarFoto').hidden && document.querySelector('video').videoWidth > 0"));
+        await click('Tomar fotografía');
+        const encodedPhoto=await evaluate("document.querySelector('#capturaEntrega img').src.split(',')[1]");
+        await evaluate("document.querySelector('#enviarCaptura').elements.cedula.value='100'; document.querySelector('#enviarCaptura').requestSubmit()");
         await until(async()=> (await db.query('SELECT estado FROM dispensaciones_etapas WHERE solicitud_id=$1',[solicitudId])).rows[0]?.estado==='ENTREGADA');
         const finalStock=(await db.query('SELECT stock FROM medicamentos WHERE id=1')).rows[0].stock;
         assert.equal(finalStock,8);
         assert.deepEqual((await db.query("SELECT accion FROM dispensacion_eventos WHERE solicitud_id=$1 AND accion IN ('PREPARAR','ASIGNAR_VISITA') ORDER BY fecha",[solicitudId])).rows.map(e=>e.accion),['PREPARAR','ASIGNAR_VISITA']);
         const proof=(await db.query('SELECT id,nombre,contenido FROM dispensacion_adjuntos WHERE solicitud_id=$1',[solicitudId])).rows[0];
-        assert.equal(proof.nombre,'evidencia-e2e.pdf');
-        assert.deepEqual(Buffer.from(proof.contenido),pdf);
+        assert.equal(proof.nombre,'evidencia-entrega.jpg');
+        assert.deepEqual(Buffer.from(proof.contenido),Buffer.from(encodedPhoto,'base64'));
 
         await open('/pages/farmacia-solicitudes.html');
-        await until(()=>evaluate(`document.querySelector('#historialEntregas details[data-entrega]')?.textContent.includes('evidencia-e2e.pdf')`));
+        await until(()=>evaluate(`document.querySelector('#historialEntregas details[data-entrega]')?.textContent.includes('evidencia-entrega.jpg')`));
         const history=await evaluate("document.querySelector('#historialEntregas details[data-entrega]').textContent");
         assert.match(history,/Ana Uno/);assert.match(history,/100/);assert.match(history,/Acetaminofén × 2/);assert.match(history,/Repartidor/i);
         await evaluate("(()=>{const b=[...document.querySelectorAll('#historialEntregas [data-entrega] .delivery-documents button')].find(x=>x.textContent==='Descargar comprobante de entrega');if(!b)throw Error('No está la descarga de evidencia');b.click()})()");
@@ -996,15 +999,16 @@ test('E2E Domiciliario: evidencia sin pedido se recibe en Farmacia e IPS y permi
         await send('Network.setBlockedURLs',{urls:['https://*']});
         await send('Page.addScriptToEvaluateOnNewDocument',{source:`const role=location.pathname.endsWith('/domiciliario.html')?5:location.pathname.endsWith('/ips.html')?4:3;const id={3:3,4:18,5:17}[role];sessionStorage.setItem('saludclick_token',${JSON.stringify(tokens)}[role]);sessionStorage.setItem('saludclick_user',JSON.stringify({id,rol:role,nombre:'Prueba'}));`});
         const open=route=>send('Page.navigate',{url:origin+route});
-        await open('/pages/domiciliario.html');
-        await until(()=>evaluate("!!document.querySelector('#evidenciaAsignada input[name=evidencia]') && document.querySelector('#visitasAsignadas')?.textContent.includes('No tienes pedidos asignados')"));
+        await open('/pages/domiciliario.html#ayuda');
+        await until(()=>evaluate("document.querySelector('#visitas')?.hidden === false"));
+        await evaluate("document.querySelector('#ayuda details').open = true");
         const upload=async(name,type,bytes)=>{
             const encoded=bytes.toString('base64');
-            await evaluate(`(()=>{const f=document.querySelector('#evidenciaAsignada');const d=new DataTransfer();d.items.add(new File([Uint8Array.from(atob(${JSON.stringify(encoded)}),c=>c.charCodeAt(0))],${JSON.stringify(name)},{type:${JSON.stringify(type)}}));f.elements.evidencia.files=d.files;f.elements.evidencia.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-            assert.equal(await evaluate("document.querySelector('#evidenciaAsignada button[type=submit]').disabled"),false,'Enviar evidencia debe habilitarse inmediatamente sin pedido');
-            await evaluate("document.querySelector('#evidenciaAsignada').requestSubmit()");
+            await evaluate(`(()=>{const f=document.querySelector('#evidenciaIndependiente');const d=new DataTransfer();d.items.add(new File([Uint8Array.from(atob(${JSON.stringify(encoded)}),c=>c.charCodeAt(0))],${JSON.stringify(name)},{type:${JSON.stringify(type)}}));f.elements.evidencia.files=d.files;f.elements.evidencia.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+            assert.equal(await evaluate("document.querySelector('#evidenciaIndependiente button[type=submit]').disabled"),false);
+            await evaluate("document.querySelector('#evidenciaIndependiente').requestSubmit()");
             await until(async()=> (await db.query('SELECT count(*)::int AS n FROM dispensacion_evidencias_independientes')).rows[0].n>=1);
-            await until(()=>evaluate("document.querySelector('#evidenciaAsignada [role=status]')?.textContent.includes('Evidencia sin pedido asociado enviada')"));
+            await until(()=>evaluate("document.querySelector('#evidenciaIndependiente [role=status]')?.textContent.includes('Evidencia sin pedido asociado enviada')"));
         };
         await upload('evidencia-independiente.pdf','application/pdf',pdf);
         await upload('evidencia-independiente.png','image/png',png);
