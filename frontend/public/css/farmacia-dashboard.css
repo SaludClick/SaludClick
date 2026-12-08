@@ -225,6 +225,33 @@ html[data-theme="dark"] #farmaciaApp[data-farmacia-module="dashboard"] {
     --ph-line: #38506a;
     --ph-accent: #6edbe2;
 }
+
+html[data-theme="dark"] #farmaciaApp[data-farmacia-module="dashboard"] :is(
+    .farmacia-dashboard-avatar,
+    #farmaciaDashboardStock .farmacia-stock-alert,
+    .farmacia-dashboard-featured .farmacia-completed-summary,
+    .farmacia-dashboard-featured > section,
+    .farmacia-dashboard-featured > section > :is(h2, p),
+    .farmacia-dashboard-featured > .farmacia-dashboard-charts,
+    .farmacia-dashboard-featured .farmacia-dashboard-charts h2
+) {
+    color: var(--theme-bg);
+}
+
+html[data-theme="dark"] #farmaciaApp[data-farmacia-module="dashboard"] :is(
+    .sc-farmacia-lower .farmacia-dashboard-card > details,
+    .farmacia-dashboard-featured
+) > summary {
+    color: var(--theme-link);
+}
+
+html[data-theme="dark"] #farmaciaApp[data-farmacia-module="dashboard"] :is(
+    #farmaciaDashboardOrdersStatus,
+    #farmaciaDashboardPeriodo > label
+) {
+    color: var(--ph-muted);
+}
+
 @media (min-width: 1025px) {
     #farmaciaApp[data-farmacia-module="dashboard"] { --panel-sidebar-width: clamp(13rem, 16.9vw, 17.65rem); }
 }
