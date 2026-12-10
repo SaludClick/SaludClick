@@ -15,9 +15,15 @@ async function archivoPrivado(formula) {
     return storage.locate(name);
 }
 
-async function formulasDisponibles(formulas) {
-    const results = await Promise.all(formulas.map(async ({ nombre_archivo, ...formula }) =>
-        await archivoPrivado({ nombre_archivo, tipo_mime: formula.tipo_mime }) ? formula : null));
+async function formulasDisponibles(formulas, { tolerarFallaAlmacenamiento = false } = {}) {
+    const results = await Promise.all(formulas.map(async ({ nombre_archivo, ...formula }) => {
+        try {
+            return await archivoPrivado({ nombre_archivo, tipo_mime: formula.tipo_mime }) ? formula : null;
+        } catch (error) {
+            if (tolerarFallaAlmacenamiento && error.status === 503) return null;
+            throw error;
+        }
+    }));
     return results.filter(Boolean);
 }
 

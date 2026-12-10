@@ -1,6 +1,6 @@
 const {formulasDisponibles}=require('./farmacia-formula-archivo.service');
 async function conArchivos(pedido) {
-    const formulas = await formulasDisponibles(pedido.formulas);
+    const formulas = await formulasDisponibles(pedido.formulas, { tolerarFallaAlmacenamiento: true });
     return {
         ...pedido, formulas,
         ...(!formulas.length && {

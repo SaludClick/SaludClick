@@ -30,7 +30,7 @@ before(async()=>{
         findFirst:async({where,select})=>{const r=(await notificationRows()).find(r=>match(r,where));return r?projection(r,select):null;}
     };
     const prisma={usuario:{findUnique:async({where})=>(await db.query('SELECT id,rol_id,estado FROM usuarios WHERE id=$1',[where.id])).rows[0]},medicamento:medications,notificacionFarmacia:notifications,
-        $queryRawUnsafe:async(sql,...args)=>(await db.query(sql.includes('FROM medicamentos m')?sql:'SELECT id,rol_id,estado FROM usuarios WHERE id=$1',args)).rows};
+        $queryRawUnsafe:async(sql,...args)=>(await db.query(sql.includes('FROM medicamentos')?sql:'SELECT id,rol_id,estado FROM usuarios WHERE id=$1',args)).rows};
     prisma.$transaction=fn=>fn(prisma);
     require.cache[require.resolve('../src/config/prisma')].exports=prisma;
     require('../src/repositories/afiliados-origen.repository').leerAutorizados=async(eps,options={})=>{
@@ -50,7 +50,7 @@ after(async()=>{await new Promise(resolve=>io.close(resolve));await db?.close();
 async function request(route,{id=3,role=3,method='GET',body,auth,headers={}}={}){
     const res=await fetch(origin+'/api'+route,{method,headers:{Authorization:'Bearer '+(auth||token(id,role)),'Content-Type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body)});const type=res.headers.get('content-type');return{status:res.status,data:type?.includes('json')?await res.json():Buffer.from(await res.arrayBuffer()),headers:res.headers};
 }
-const med={nombre:'Prueba integral',descripcion:'Medicamento autorizado de prueba',presentacion:'Caja de 10',imagen:'https://images.example.com/prueba.png',categoria_id:1,estado:'INACTIVO',unidades_por_caja:10,stock_minimo_cajas:0};
+const med={nombre:'Prueba integral',descripcion:'Medicamento autorizado de prueba',presentacion:'Caja de 10',imagen:'https://images.example.com/prueba.png',categoria_id:1,estado:'INACTIVO',stock_minimo:0};
 test('HTTP: sin activación, dashboard explica ausencia de cifras y Solicitudes sigue cerrado',async()=>{
     const stats=await request('/farmacia/dashboard/estadisticas');assert.equal(stats.status,200);assert.equal(stats.data.disponible,false);assert.equal(stats.data.indicadores,null);
     assert.equal((await request('/farmacia/pedidos')).status,503);assert.equal((await request('/farmacia/medicamentos',{method:'POST',body:med})).status,503);
@@ -193,7 +193,7 @@ test('Edge: fotografia HTTPS de medicamentos en Farmacia, Portada y Paciente',{t
                 if(!photo)return false;
                 photo.scrollIntoView();
                 return photo.complete&&photo.naturalWidth===120;
-            })()`)).catch(error=>{throw new Error(route+': '+error.message);});
+            })()`)).catch(async error=>{throw new Error(route+': '+error.message+' '+JSON.stringify({url:await evaluate('location.pathname'),estado:await evaluate('document.querySelector("#catalogoFarmaciaEstado")?.textContent'),errores:browser.errores}));});
         }
         assert.ok((await Promise.all(imageResponses)).every(error=>error===null));
     } finally {
@@ -243,15 +243,18 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
         await until(()=>evaluate('document.getElementById("farmaciaNuevoMedicamento")?.disabled === false'));
         await evaluate(`(()=>{document.getElementById('farmaciaNuevoMedicamento').click();
             const form=document.getElementById('farmaciaMedicamentoForm');
-            for(const [key,value] of Object.entries(${JSON.stringify({...med,nombre:name,estado:'DISPONIBLE',imagen:'',stock:20,cantidad_cajas:2,stock_minimo_cajas:0})})) if(form.elements[key])form.elements[key].value=value;
+            for(const [key,value] of Object.entries(${JSON.stringify({...med,nombre:name,estado:'DISPONIBLE',stock:20})})) if(form.elements[key])form.elements[key].value=value;
         })()`);
         await evaluate(selectPhoto(firstPhoto,'image/png','foto.png'));
         await until(()=>evaluate('document.getElementById("farmaciaImagenPreview").naturalWidth===12'));
         await evaluate('document.getElementById("farmaciaMedicamentoForm").requestSubmit()');
-        await until(()=>evaluate(`document.getElementById('farmaciaMedicamentos')?.textContent.includes(${JSON.stringify(name)})`));
+        await until(()=>evaluate(`document.getElementById('farmaciaMedicamentos')?.textContent.includes(${JSON.stringify(name)})`)).catch(async error=>{
+            const estado=await evaluate(`['farmaciaMedicamentoStatus','catalogoFarmaciaEstado','farmaciaMessage'].map(id=>document.getElementById(id)?.textContent)`);
+            throw new Error(`${error.message} ${JSON.stringify({estado,errores:browser.errores})}`);
+        });
         const beforePhoto=await savedPhoto(name);
         const firstStock=(await request('/farmacia/medicamentos/'+beforePhoto.id)).data.medicamento;
-        assert.deepEqual([firstStock.stock,firstStock.stock_minimo_cajas,firstStock.stockBajo],[20,0,false]);
+        assert.deepEqual([firstStock.stock,firstStock.stock_minimo,firstStock.stockBajo],[20,0,false]);
         const publicFirst=(await (await fetch(origin+'/api/medicamentos/publico?buscar='+encodeURIComponent(name))).json()).medicamentos.find(item=>item.id===beforePhoto.id);
         assert.deepEqual([publicFirst.disponible,publicFirst.stockBajo],[true,false]);
         const patientFirst=(await request('/medicamentos',{id:2,role:2})).data.medicamentos.find(item=>item.id===beforePhoto.id);
@@ -268,9 +271,8 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
         await until(()=>evaluate('document.getElementById("farmaciaMedicamentoDialog")?.open'));
         await evaluate(`(()=>{const form=document.getElementById('farmaciaMedicamentoForm');
             form.elements.descripcion.value='Descripción actualizada';
-            form.elements.unidades_por_caja.value='4';
-            form.elements.cantidad_cajas.value='1';
-            form.elements.stock_minimo_cajas.value='1';
+            form.elements.stock.value='4';
+            form.elements.stock_minimo.value='4';
         })()`);
         await evaluate(selectPhoto(secondPhoto,'image/jpeg','reemplazo.jpg'));
         await until(()=>evaluate('document.getElementById("farmaciaImagenPreview").naturalWidth===14'));
@@ -290,7 +292,7 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
         await visit(farm);
         await until(()=>evaluate(`document.getElementById('farmaciaMedicamentos')?.textContent.includes(${JSON.stringify(edited)})`));
         assert.equal(await evaluate('document.querySelector("#medicamentos [data-existencias-part=form], #medicamentos [data-existencias-part=vista], #medicamentos [data-existencias-count]")===null'),true);
-        assert.equal(await evaluate('document.querySelectorAll("#medicamentos thead th").length'),8);
+        assert.equal(await evaluate('document.querySelectorAll("#medicamentos thead th").length'),7);
         await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
         assert.equal(await evaluate('document.documentElement.scrollWidth <= innerWidth && getComputedStyle(document.querySelector("#farmaciaMedicamentos tr")).display === "block"'),true);
         await evaluate('document.querySelector("#farmaciaMedicamentos button[data-medication-id]").click()');
@@ -306,13 +308,13 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
             const version=ambitos.find(item=>item.medicamento_id===afterPhoto.id).version;
             return request('/farmacia/medicamentos/'+afterPhoto.id,{method:'PATCH',body:{
                 nombre:name,descripcion:'Descripción actualizada',presentacion:med.presentacion,categoria_id:1,
-                estado:'DISPONIBLE',version,stock,stock_minimo:minimo,stock_minimo_cajas:1,stockEsperado:expectedStock
+                estado:'DISPONIBLE',version,stock,stock_minimo:minimo,stockEsperado:expectedStock
             }});
         };
         assert.equal((await editStock(-1,5)).status,400);
         assert.equal((await editStock(6,-1)).status,400);
         assert.equal((await editStock(6,5,20)).status,409);
-        for(const [cantidad,minimo,bajo] of [[3,5,true],[0,5,false],[10,5,false],[3,0,true]]){
+        for(const [cantidad,minimo,bajo] of [[3,5,true],[0,5,false],[10,5,false],[3,0,false]]){
             assert.equal((await editStock(cantidad,minimo)).status,200);
             previousStock=cantidad;
             const pharmacy=await detail();
@@ -370,13 +372,13 @@ test('Edge: Medicamentos crea, edita, publica y retira en ambos catálogos con o
         assert.equal(await evaluate(formField('descripcion')+'.value'),'Descripción original');
         assert.equal(await evaluate(formField('presentacion')+'.value'),'');
         assert.equal(await evaluate(formField('presentacion')+'.required'),false);
-        await evaluate(`${formField('unidades_por_caja')}.value='10'; ${formField('stock_minimo_cajas')}.value='0'; ${formField('estado')}.value='INACTIVO';`);
+        await evaluate(`${formField('stock_minimo')}.value='0'; ${formField('estado')}.value='INACTIVO';`);
         await evaluate(selectPhoto(firstPhoto,'image/png','original.png'));
         await evaluate('document.getElementById("farmaciaMedicamentoForm").requestSubmit()');
         await until(()=>evaluate(`Array.from(document.querySelectorAll('#farmaciaMedicamentos tr'))
             .find(row=>row.textContent.includes('Original aislado 1'))?.textContent.includes('Sin publicar')`));
         const saved=(await request('/farmacia/medicamentos/'+ids[0])).data.medicamento;
-        assert.deepEqual([saved.presentacion,saved.stock,saved.unidades_por_caja,saved.stock_minimo_cajas,saved.estado],[null,9,10,0,'INACTIVO']);
+        assert.deepEqual([saved.presentacion,saved.stock,saved.stock_minimo,saved.estado],[null,9,0,'INACTIVO']);
         assert.match(saved.imagen,/^\/api\/medicamentos\/fotos\//);
         const homeLegacy=(await (await fetch(origin+'/api/medicamentos/publico?buscar=Original%20aislado')).json()).medicamentos;
         assert.equal(homeLegacy.length,6);
@@ -583,7 +585,7 @@ test('navegador con PostgreSQL: dashboard, solicitudes y editor autorizado funci
         await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.SALUDCLICK_API_URL=location.origin;sessionStorage.setItem('saludclick_token',${JSON.stringify(token(3,3))});sessionStorage.setItem('saludclick_user',JSON.stringify({id:3,rol:3,nombre:'Farmacia de prueba'}));`});
         await send('Network.setBlockedURLs',{urls:['*://cdnjs.cloudflare.com/*','*://images.example.com/*']});
         await send('Page.navigate',{url:origin+'/pages/farmacia.html'});
-        try{await until(()=>evaluate('document.querySelector("[data-dashboard-metric=solicitudesPendientes]")?.textContent==="1"'));}
+        try{await until(()=>evaluate('document.querySelector("[data-dashboard-metric=solicitudesPendientes]")?.textContent==="1"'),35000);}
         catch(e){throw new Error(e.message+' '+JSON.stringify(await evaluate('({path:location.pathname,ready:document.readyState,authorized:document.querySelector("#farmaciaApp")?.dataset.authorized,access:document.querySelector("#farmaciaAccessStatus")?.textContent,status:document.querySelector("#farmaciaDashboardOrdersStatus")?.textContent,metric:document.querySelector("[data-dashboard-metric=solicitudesPendientes]")?.textContent,api:window.SALUDCLICK_API_URL})'))+' '+JSON.stringify(browser.errores)+' '+JSON.stringify(trace.slice(-30)));}
         assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-dashboard-chart]")].map(el=>el.dataset.dashboardChart)'),['meses','pacientes','medicamentos']);
         assert.ok(await evaluate('document.querySelector("#farmaciaDashboardEvolucion")?.textContent.trim().length>0'));
@@ -613,9 +615,15 @@ test('navegador con PostgreSQL: dashboard, solicitudes y editor autorizado funci
         const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});fs.writeFileSync(artifact,Buffer.from(shot.data,'base64'));
         await send('Page.addScriptToEvaluateOnNewDocument',{source:`sessionStorage.setItem('saludclick_token',${JSON.stringify(token(2,2))});sessionStorage.setItem('saludclick_user',JSON.stringify({id:2,rol:2,nombre:'Paciente de prueba'}));`});
         await send('Page.navigate',{url:origin+'/pages/formulas.html'});
-        await until(()=>evaluate('document.querySelectorAll(".formula-share").length===1'));
-        await evaluate('document.querySelector(".formula-share input[type=number]").value="1";document.querySelector(".formula-share").requestSubmit()');
-        await until(()=>evaluate('document.querySelector(".formula-share [role=status]").textContent.includes("vinculada")'));
+        const reuseLink='a[href="/pages/pedidos.html?formula=1#solicitarFormula"]';
+        await until(()=>evaluate(`Boolean(document.querySelector(${JSON.stringify(reuseLink)}))`));
+        await evaluate(`document.querySelector(${JSON.stringify(reuseLink)}).click()`);
+        await until(()=>evaluate(`document.getElementById('formulaExistente')?.value==='1' &&
+            [...document.getElementById('tramite').options].some(option=>option.value==='1')`));
+        await evaluate(`document.getElementById('tramite').value='1';
+            document.getElementById('consentimientoFormula').click();
+            document.getElementById('nuevaSolicitudFormula').requestSubmit()`);
+        await until(()=>evaluate(`document.getElementById('resultadoSolicitudFormula').textContent.includes('vinculada')`));
         assert.equal((await db.query('SELECT permite_descarga FROM farmacia_formulas_autorizadas WHERE solicitud_id=1 AND formula_id=1')).rows[0].permite_descarga,false);
         assert.equal((await db.query('SELECT estado FROM formulas_medicas WHERE id=1')).rows[0].estado,'PENDIENTE');
         assert.deepEqual(browser.errores,[]);
@@ -691,7 +699,7 @@ test('HTTP: existencias propias, varios medicamentos y fórmula, entrega idempot
     await db.exec(`INSERT INTO medicamentos(id,nombre,descripcion,presentacion,categoria_id,precio,stock,requiere_formula,estado) VALUES(100,'Segundo medicamento','Prueba de varias líneas','Caja',1,10,15,false,'DISPONIBLE');
       INSERT INTO detalle_solicitud(solicitud_id,medicamento_id,cantidad,precio,subtotal) VALUES(1,100,2,10,20);
       UPDATE pagos SET monto=50 WHERE solicitud_id=1;`);
-    await db.query('UPDATE medicamentos SET unidades_por_caja=10,stock_minimo_cajas=1 WHERE id IN (1,100)');
+    await db.query('UPDATE medicamentos SET stock_minimo=10 WHERE id IN (1,100)');
     const receipt={clave:require('node:crypto').randomUUID(),referencia:'Ingreso autorizado HTTP',items:[{medicamentoId:1,cantidad:8},{medicamentoId:100,cantidad:4}]};
     for(const [id,role] of [[3,3],[2,2],[4,4]])assert.equal((await request('/admin/farmacias/3/existencias/ingresos',{id,role,method:'POST',body:receipt})).status,403);
     assert.equal((await request('/admin/farmacias/3/existencias/ingresos',{id:1,role:1,method:'POST',body:receipt})).status,200);
@@ -719,7 +727,7 @@ test('HTTP: existencias propias, varios medicamentos y fórmula, entrega idempot
     assert.equal((await request('/farmacia/existencias',{method:'PATCH',body:{stock:100}})).status,404);
 });
 
-test('navegador: inventario propio, nuevos indicadores, notificaciones contextualizadas e imágenes HTTPS visibles',{timeout:90000},async()=>{
+test('navegador: indicadores de stock propio, inventario global, notificaciones e imágenes HTTPS',{timeout:90000},async()=>{
     const previousOperation=process.env.FARMACIA_OPERACION_ENABLED;
     const previousStock=process.env.FARMACIA_INVENTARIO_PROPIO_ENABLED;
     process.env.FARMACIA_OPERACION_ENABLED='true';
@@ -729,6 +737,7 @@ test('navegador: inventario propio, nuevos indicadores, notificaciones contextua
         await db.exec(`INSERT INTO medicamentos(id,nombre,descripcion,presentacion,categoria_id,precio,stock,estado,imagen)
             VALUES(100,'Segundo medicamento','Prueba aislada','Caja',1,10,15,'DISPONIBLE','https://images.example.com/inventario-fixture.png')
             ON CONFLICT(id) DO UPDATE SET imagen=EXCLUDED.imagen;
+            UPDATE medicamentos SET stock_minimo=10 WHERE id IN (1,100);
             INSERT INTO farmacia_asignaciones(solicitud_id,farmacia_id,asignado_por) VALUES(1,3,1) ON CONFLICT DO NOTHING;
             INSERT INTO farmacia_existencias(farmacia_id,medicamento_id,cantidad) VALUES(3,1,5),(3,100,2) ON CONFLICT DO NOTHING;
             UPDATE solicitudes SET estado='ENTREGADA' WHERE id=1;
@@ -752,18 +761,28 @@ test('navegador: inventario propio, nuevos indicadores, notificaciones contextua
         await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.SALUDCLICK_API_URL=location.origin;sessionStorage.setItem('saludclick_token',${JSON.stringify(token(3,3))});sessionStorage.setItem('saludclick_user',JSON.stringify({id:3,rol:3,nombre:'Farmacia de prueba'}));`});
         await send('Page.navigate',{url:origin+'/pages/farmacia.html'});
         let snapshot;
-        await until(async()=>{snapshot=await evaluate('({disponibles:document.querySelector("[data-stock-metric=disponibles]")?.textContent,completadas:document.querySelector("[data-dashboard-metric=solicitudesCompletadas]")?.textContent,tarjetas:document.querySelectorAll("#farmaciaDashboardMetrics > article").length,mensual:document.querySelector("#farmaciaDashboardMensual")?.textContent,stock:document.querySelector("#farmaciaDashboardStock")?.textContent})');return snapshot.disponibles==='2'&&snapshot.completadas==='1'&&snapshot.stock.includes('unidades libres');})
+        await until(async()=>{snapshot=await evaluate('({disponibles:document.querySelector("[data-stock-metric=disponibles]")?.textContent,completadas:document.querySelector("[data-dashboard-metric=solicitudesCompletadas]")?.textContent,tarjetas:document.querySelectorAll("#farmaciaDashboardMetrics > article").length,mensual:document.querySelector("#farmaciaDashboardMensual")?.textContent,stock:document.querySelector("#farmaciaDashboardStock")?.textContent})');return snapshot.disponibles==='0'&&snapshot.completadas==='1'&&snapshot.stock.includes('Stock bajo');})
             .catch(error=>{throw new Error(error.message+' '+JSON.stringify(snapshot));});
         assert.equal(snapshot.tarjetas,4);assert.equal(await evaluate(`[...document.querySelectorAll('#farmaciaDashboardMensual [role="img"]')].some(bar=>bar.getAttribute('aria-label').includes('Entregadas: 1'))`),true);
         holdStats=true;await evaluate('document.querySelector("#refreshFarmacia").click()');await until(()=>held.length>0);
-        assert.equal(await evaluate('document.querySelector("[data-stock-metric=disponibles]").textContent'),'2');
+        assert.equal(await evaluate('document.querySelector("[data-stock-metric=disponibles]").textContent'),'0');
         holdStats=false;for(const id of held.splice(0))await send('Fetch.continueRequest',{requestId:id});
         await until(()=>evaluate('document.querySelector("#farmaciaDashboardMetrics").getAttribute("aria-busy")==="false"'));
         await send('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
         const dashboardShot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});fs.writeFileSync(path.resolve(__dirname,'../../docs/calidad/reportes/farmacia-implementacion-dashboard-propio-2026-11-17.png'),Buffer.from(dashboardShot.data,'base64'));
-        await send('Page.navigate',{url:origin+'/pages/farmacia-inventario.html'});await until(()=>evaluate('document.querySelectorAll("#farmaciaInventory tr").length===2'));
-        assert.match(await evaluate('document.querySelector("[data-existencias-part=alcance]").textContent'),/Existencias propias/);
-        assert.match(await evaluate('document.querySelector("#farmaciaInventory").textContent'),/Segundo medicamento/);
+        await send('Page.navigate',{url:origin+'/pages/farmacia-inventario.html'});
+        await until(()=>evaluate(`document.getElementById('farmaciaApp')?.dataset.authorized==='true' &&
+            document.getElementById('farmaciaInventory')?.getAttribute('aria-busy')==='false'`)).catch(async error=>{
+            const estado=await evaluate(`document.getElementById('inventoryEmpty')?.textContent`);
+            throw new Error(`${error.message} ${JSON.stringify({estado,errores:browser.errores,solicitudes:trace.slice(-12)})}`);
+        });
+        await evaluate(`document.getElementById('buscarFarmacia').value='Segundo medicamento';
+            document.getElementById('buscarInventario').requestSubmit()`);
+        await until(()=>evaluate('document.querySelector("#farmaciaInventory")?.textContent.includes("Segundo medicamento")')).catch(async error=>{
+            const estado=await evaluate(`document.getElementById('inventoryEmpty')?.textContent`);
+            throw new Error(`${error.message} ${JSON.stringify({estado,errores:browser.errores})}`);
+        });
+        assert.match(await evaluate('document.querySelector("[data-existencias-part=alcance]").textContent'),/Stock del catálogo/);
         for(const width of [1440,820,390]){await send('Emulation.setDeviceMetricsOverride',{width,height:1000,deviceScaleFactor:1,mobile:width<600});assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'));}
         const shot=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});fs.writeFileSync(path.resolve(__dirname,'../../docs/calidad/reportes/farmacia-implementacion-inventario-2026-11-17.png'),Buffer.from(shot.data,'base64'));
         await send('Emulation.clearDeviceMetricsOverride');await send('Page.navigate',{url:origin+'/pages/farmacia-notificaciones.html'});
@@ -796,7 +815,7 @@ test('Edge y API: alertas de medicamentos persistentes, enlaces y lectura aislad
     try{
         await db.query(`INSERT INTO farmacia_catalogo_autorizaciones(farmacia_id,autorizado_por,puede_crear,activa)
             VALUES(3,1,true,true) ON CONFLICT(farmacia_id) DO UPDATE SET puede_crear=true,activa=true`);
-        const base={nombre:'Medicamento con alertas',descripcion:'Prueba aislada',presentacion:'Caja',categoria_id:1,unidades_por_caja:10,stock_minimo_cajas:1,estado:'DISPONIBLE'};
+        const base={nombre:'Medicamento con alertas',descripcion:'Prueba aislada',presentacion:'Caja',categoria_id:1,stock_minimo:10,estado:'DISPONIBLE'};
         const create=await request('/farmacia/medicamentos',{method:'POST',body:{...base,stock:20}});
         assert.equal(create.status,201);
         const id=create.data.medicamento.id;
@@ -836,7 +855,7 @@ test('Edge y API: alertas de medicamentos persistentes, enlaces y lectura aislad
         await until(()=>evaluate(`(${target})?.dataset.unread==='false'`));
         await evaluate("document.querySelector('#farmaciaReadAll').click()");
         await until(()=>evaluate("document.querySelector('#farmaciaNotificationsBadge').textContent==='0'"));
-        assert.equal(await count(3),unread);
+        assert.equal(await count(3),0);
         await evaluate(`(${target}).querySelector('a').click()`);
         await until(()=>evaluate("document.querySelector('#medicamentos dialog[data-existencias-part=detalle]')?.textContent.includes('Medicamento con alertas')"));
         await db.query('UPDATE farmacia_catalogo_ambitos SET activa=false WHERE medicamento_id=$1',[id]);
