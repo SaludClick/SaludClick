@@ -1,9 +1,17 @@
 html[data-theme="light"] {
     color-scheme: light;
+    --theme-bg: #F5F7F8;
     --theme-surface: #FFFFFF;
+    --theme-raised: #F0F5F2;
     --theme-text: #0F172A;
+    --theme-muted: #52695E;
     --theme-border: #748982;
+    --theme-control-border: #9AAEA5;
     --theme-focus: #006B4F;
+    --theme-link: #17613F;
+    --theme-selected: #E4F2EA;
+    --theme-action: #006B4F;
+    --theme-action-hover: #075E45;
 }
 
 html[data-theme="dark"] {
@@ -293,4 +301,63 @@ html[data-theme="dark"] body :is(.chat-bubble.mine, .vitalix-message-user .vital
 
 html[data-theme="dark"] body :is(.chat-bubble, .vitalix-message-content, .ad-message) :is(time, footer) {
     color: var(--theme-muted);
+}
+
+/* Superficies y navegación coherentes con la paleta SaludClick.  Estos
+   overrides vienen al final para ganar a los estilos históricos de la portada
+   y evitar botones blancos con texto claro en modo oscuro. */
+html[data-theme="dark"] body.home-page .home-navbar,
+html[data-theme="dark"] body.home-page .home-navbar nav#menu,
+html[data-theme="dark"] body.home-page nav#menu .home-nav-links a {
+    background: var(--theme-surface);
+    color: var(--theme-text);
+    border-color: var(--theme-border);
+}
+
+html[data-theme="dark"] body.home-page nav#menu .home-nav-links a:is(:hover, :focus-visible, [aria-current="page"]) {
+    background: var(--theme-selected);
+    color: var(--theme-text);
+    border-color: var(--theme-focus);
+}
+
+html[data-theme="dark"] body.home-page .home-logo,
+html[data-theme="dark"] body.home-page .home-hero h1,
+html[data-theme="dark"] body.home-page .home-hero p,
+html[data-theme="dark"] body.home-page .portada-busqueda label,
+html[data-theme="dark"] body.home-page .servicios-encabezado :is(h2, p),
+html[data-theme="dark"] body.home-page .portada-faq :is(h2, summary, p) {
+    color: var(--theme-text);
+}
+
+html[data-theme="dark"] body.home-page .home-search,
+html[data-theme="dark"] body.home-page .home-search input,
+html[data-theme="dark"] body.home-page .servicio-tarjeta,
+html[data-theme="dark"] body.home-page .catalogo-publico-lista article,
+html[data-theme="dark"] body.home-page .portada-faq details {
+    background: var(--theme-surface);
+    color: var(--theme-text);
+    border-color: var(--theme-border);
+}
+
+html[data-theme="dark"] body.home-page .servicio-tarjeta p,
+html[data-theme="dark"] body.home-page #catalogo-publico-estado {
+    color: var(--theme-muted);
+}
+
+/* La navegación de los paneles mantiene el mismo lenguaje visual que la portada. */
+html[data-theme="dark"] body.role-dashboard :is(.admin-side-link, .ad-sidebar nav a, .admin-menu-toggle) {
+    color: var(--theme-muted);
+}
+html[data-theme="dark"] body.role-dashboard :is(.admin-side-link, .ad-sidebar nav a):is(:hover, .active, [aria-current="page"]) {
+    background: var(--theme-action-hover);
+    color: #FFFFFF;
+}
+html[data-theme="dark"] body.role-dashboard :is(.role-hero, .ad-heading) {
+    color: var(--theme-text);
+}
+
+/* El azul de estados se reserva para información; el recorrido normal usa verde. */
+html[data-theme="dark"] body :is(.courier-status[data-status="travel"], .farmacia-order[data-status="PREPARANDO"]) {
+    color: #9FE0BD;
+    border-color: #5A987B;
 }
