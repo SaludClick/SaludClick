@@ -289,6 +289,31 @@ test('integración puntual de Vitalix, solicitudes y entrega con PostgreSQL aisl
             const fileAuth = { nombre: 'autorizacion.pdf', contenido: authPdf.toString('base64'), vence_at: deadline };
             assert.deepEqual(await ipsSummary(4), { pacientes: 1, pendientes: 1, enviadas: 0, en_reparto: 0 });
             assert.equal((await pharmacySummary(3)).formulasRecibidas, 1);
+            const directAuthorization = { ...fileAuth, afiliado_id: 'persona-aislada' };
+            const postAuthorization = status => request('/dispensacion/autorizaciones', {
+                user: 4, method: 'POST', key: randomUUID(), status, body: directAuthorization
+            });
+            const scannerEnv = ['NODE_ENV', 'RENDER', 'PRIVATE_SCAN_URL', 'PRIVATE_SCANNER_WORKER'];
+            const originalScannerEnv = scannerEnv.map(name => process.env[name]);
+            try {
+                process.env.NODE_ENV = 'production';
+                process.env.RENDER = 'true';
+                delete process.env.PRIVATE_SCAN_URL;
+                delete process.env.PRIVATE_SCANNER_WORKER;
+                assert.deepEqual(await postAuthorization(503), {
+                    ok: false, mensaje: 'No fue posible completar la operación.'
+                });
+            } finally {
+                scannerEnv.forEach((name, index) => {
+                    const value = originalScannerEnv[index];
+                    if (value === undefined) delete process.env[name];
+                    else process.env[name] = value;
+                });
+            }
+            await postAuthorization(409);
+            assert.equal((await memory.query(
+                'SELECT count(*)::int AS total FROM ips_autorizaciones_afiliado'
+            )).rows[0].total, 0);
             await request('/dispensacion/autorizaciones?resumen=1', { user: 5, status: 403 });
             await request('/dispensacion/autorizaciones', {
                 user: 4, method: 'POST', key: randomUUID(), status: 409, body: { ...fileAuth, paciente_id: 2 }
