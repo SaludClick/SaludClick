@@ -187,6 +187,28 @@ html[data-theme="dark"] body.admin-console .admin-topbar-copy span {
     color: var(--theme-muted);
 }
 
+/* La barra superior debe mantener contraste en reposo, no solo al pasar el cursor. */
+html[data-theme="dark"] body :is(.admin-topbar, .ad-topbar) {
+    background: var(--theme-surface);
+    color: var(--theme-text);
+    border-color: var(--theme-border);
+}
+
+html[data-theme="dark"] body :is(.admin-topbar-copy span, .admin-topbar-copy strong,
+    .admin-topbar-status, .ad-topbar .ad-eyebrow, .ad-topbar .ad-muted) {
+    color: var(--theme-text);
+}
+
+html[data-theme="dark"] body :is(.admin-topbar-status) {
+    background: var(--theme-selected);
+    border-color: var(--theme-control-border);
+}
+
+html[data-theme="dark"] body :is(.admin-topbar, .ad-topbar) :is(a, button, .admin-menu-toggle,
+    .farmacia-notifications-bell, .saludclick-theme) {
+    color: var(--theme-text);
+}
+
 html[data-theme="dark"] body :is(
     .card, .stat-card, .auth-panel, .ad-card, .modal-content, .modal-pedido-contenido, dialog,
     .medicamento-card, .perfil-card, .form-container, .dashboard-stat,
